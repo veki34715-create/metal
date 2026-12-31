@@ -68,6 +68,7 @@ pub fn download(app: &App, key: &str) -> Result<String> {
     file.sync_all()?;
     drop(file);
     fs::rename(tmp, c.path())?;
+    media::thumbnail(&c);
     Ok("Downloaded".into())
 }
 pub fn free(app: &App, key: &str) -> Result<String> {
@@ -148,6 +149,47 @@ fn route(
             r#"{STYLE}<title>{title}</title><meta property="og:type" content="video.other"><meta property="og:title" content="{title}"><meta property="og:video" content="{video}"><meta property="og:video:secure_url" content="{video}"><meta property="og:video:type" content="video/mp4"><video playsinline controls src="{video}"></video><h2>{title}</h2><a href="/profile">{}</a>"#,
             escaped(profile)
         )));
+    }
+    if action == "library" {
+        use base64::Engine;
+        let password = auth
+            .strip_prefix("Bearer ")
+            .context("Missing server secret")?;
+        let credentials =
+            base64::engine::general_purpose::STANDARD.encode(format!("metal:{password}"));
+        if web::header(req, "Authorization") != format!("Basic {credentials}") {
+            return Ok(tiny_http::Response::empty(401)
+                .with_header(
+                    tiny_http::Header::from_bytes(
+                        "WWW-Authenticate",
+                        r#"Basic realm="Metal library""#,
+                    )
+                    .unwrap(),
+                )
+                .boxed());
+        }
+        let mut page = format!("{STYLE}<title>Metal library</title><h1>My clips</h1>");
+        if let Some(id) = key.strip_prefix("video/") {
+            let clip = media::get(id)?;
+            return web::video(req, &clip.path());
+        }
+        if !key.is_empty() {
+            let clip = media::get(key)?;
+            page += &format!(
+                "<video controls playsinline src=\"/library/video/{key}\"></video><h2>{}</h2><a href=\"/library/\">All clips</a>",
+                escaped(&clip.name)
+            );
+        } else {
+            for c in media::list()? {
+                page += &format!(
+                    "<p><a href=\"/library/{}\">{}</a> · {:.0}s</p>",
+                    c.id,
+                    escaped(&c.name),
+                    c.duration
+                );
+            }
+        }
+        return Ok(web::html(page));
     }
     ensure!(web::header(req, "Authorization") == auth, "Unauthorized");
     match action {

@@ -82,12 +82,13 @@ function cards() {
   $("#cards").innerHTML =
     visible
       .map((c) => {
-        const thumb =
-          c.local && c.kind === "video"
-            ? '<video muted preload="metadata" src="' +
-              media(c.id) +
-              '#t=0.1"></video>'
-            : esc(c.local ? c.kind.toUpperCase() : "CLOUD");
+        const thumb = c.thumbnail
+          ? '<img loading="lazy" decoding="async" alt="" src="/thumbnail/' +
+            token +
+            "/" +
+            c.id +
+            '">'
+          : esc(c.local ? c.kind.toUpperCase() : "CLOUD");
         return (
           '<button class="card" data-id="' +
           c.id +

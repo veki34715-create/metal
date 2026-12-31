@@ -154,6 +154,17 @@ fn route(req: &mut Request, app: &App, base: &str) -> Result<ResponseBox> {
         }
         return Ok(data(json!({"ok":true})));
     }
+    if let Some(id) = url
+        .strip_prefix("/thumbnail/")
+        .and_then(|s| s.strip_prefix(&app.token))
+        .and_then(|s| s.strip_prefix('/'))
+    {
+        ensure!(media::valid(id), "Invalid thumbnail");
+        let file = File::open(media::path(id, "jpg"))?;
+        return Ok(Response::from_file(file)
+            .with_header(h("Content-Type", "image/jpeg"))
+            .boxed());
+    }
     if let Some(token) = url
         .strip_prefix("/media/")
         .and_then(|s| s.strip_prefix(&app.token))
@@ -196,7 +207,9 @@ fn route(req: &mut Request, app: &App, base: &str) -> Result<ResponseBox> {
             let mut items = vec![];
             for c in media::list()? {
                 let local = c.path().exists();
+                let preview = media::path(&c.id, "jpg").exists();
                 let mut item = serde_json::to_value(c)?;
+                item["thumbnail"] = json!(preview);
                 item["local"] = json!(local);
                 items.push(item);
             }

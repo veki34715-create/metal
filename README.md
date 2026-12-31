@@ -14,7 +14,7 @@ Install a recent full build of [FFmpeg](https://ffmpeg.org/download.html) with F
 2. In **Capture**, choose your monitor, recording mode, replay duration from 15 to 1,200 seconds, and audio sources. Save settings, then start recording. Capture includes everything visible on that display.
 3. Press **F8** to save a replay. Full session mode makes F8 a bookmark key. Stop recording or exit the detected game to finish a session.
 4. Open a video in **Library** to rename, tag, share or edit it. Add a cut for each segment, set the in and out points, then reorder cuts. Gain 0 mutes a track and 1 keeps its original volume. Add caption, sticker and sound layers in seconds on the output timeline. Export renders all layers and effects to an MP4.
-5. Closing the tab leaves Metal running. Launch the executable again to reopen it. Choose **Quit Metal** to stop the background process.
+5. Closing the tab leaves Metal running. On Windows, right-click the tray icon to control capture, save a replay or quit. Launch the executable again to reopen it. Choose **Quit Metal** to stop the background process.
 
 Use `metal background` for a headless launch. An existing instance accepts `metal start`, `metal clip`, `metal stop` and `metal quit`. Use a system shortcut for `metal clip` if F8 is unavailable. The dashboard can listen for “clip that” using a compatible browser's speech service while the tab is open.
 
@@ -69,7 +69,7 @@ Run `metal cloud` on a server with its own data directory. Configure the followi
 
 Put an HTTPS reverse proxy in front of the service, allowing large uploads and range requests. Enter the URL and secret in **Cloud**. Each server has one owner. Use **Sync library** on other PCs to fetch the index and download individual videos. Freeing space compares the remote file byte for byte with the local copy before removal.
 
-Sharing creates a browser player with Open Graph video metadata. Copy the link from the clip after upload. The profile at `/profile` lists public clips. Unlisted links can be permanent or expire in 14 days. Reuploading replaces the old link. Expiration controls viewing and leaves the owner's copy intact. Automatic uploads use permanent unlisted links. Mobile viewers can open links in a browser. Embedding depends on the receiving platform.
+Sharing creates a browser player with Open Graph video metadata. Copy the link from the clip after upload. The profile at `/profile` lists public clips. Unlisted links can be permanent or expire in 14 days. Reuploading replaces the old link. Expiration controls viewing and leaves the owner's copy intact. Automatic uploads use permanent unlisted links. Mobile viewers can open links in a browser. To browse all your own uploads from a phone, open `/library/` over HTTPS with username `metal` and your server secret. Embedding depends on the receiving platform.
 
 ## Development
 

@@ -21,6 +21,8 @@ mod hotkey;
 mod media;
 #[cfg(windows)]
 mod native;
+#[cfg(windows)]
+mod tray;
 mod web;
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -250,6 +252,8 @@ fn run() -> Result<()> {
         render: Default::default(),
         library: Default::default(),
     };
+    #[cfg(windows)]
+    let tray = tray::launch(app.clone(), format!("{base}/#{token}"));
     let worker = app.clone();
     thread::spawn(move || web::serve(server, worker, base.clone()));
     if arg != "background" && arg != "start" {
@@ -259,6 +263,8 @@ fn run() -> Result<()> {
         app.tx.send(capture::Action::Start)?;
     }
     capture::engine(app.clone(), rx);
+    #[cfg(windows)]
+    let _ = tray.join();
     while app.status.lock().unwrap().jobs > 0 {
         thread::sleep(Duration::from_millis(100));
     }

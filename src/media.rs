@@ -222,7 +222,24 @@ pub fn replay(dir: &Path, c: &Settings, span: std::ops::Range<u64>, clip: Clip) 
     cmd.args(["-c:a", "aac", "-ar", "48000", "-b:a", "160k"]);
     finish(cmd, clip)
 }
+pub fn thumbnail(clip: &Clip) {
+    if clip.kind == "audio" {
+        return;
+    }
+    let mut cmd = ffmpeg();
+    if clip.kind == "video" {
+        cmd.args(["-ss", &(clip.duration * 0.25).to_string()]);
+    }
+    let _ = cmd
+        .args(["-threads", "1", "-i"])
+        .arg(clip.path())
+        .args(["-frames:v", "1", "-vf", "scale=384:-2", "-threads", "1"])
+        .arg(path(&clip.id, "jpg"))
+        .stderr(Stdio::null())
+        .status();
+}
 pub fn publish(app: &App, clip: Clip) -> Result<String> {
+    thumbnail(&clip);
     clip.store()?;
     if app.config().auto_upload && clip.kind == "video" {
         cloud::upload(app, &clip.id, 0, false)?;
