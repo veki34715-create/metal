@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+<defs>
+ <linearGradient id="shell" x2=".3" y2="1"><stop stop-color="#303435"/><stop offset="1" stop-color="#0b0c0e"/></linearGradient>
+ <linearGradient id="edge" x2=".3" y2="1"><stop stop-color="#eeffb0"/><stop offset=".48" stop-color="#c5fa55"/><stop offset="1" stop-color="#96d832"/></linearGradient>
+ <linearGradient id="fold" x1=".2" y1=".1" x2=".85" y2=".8"><stop stop-color="#517e17"/><stop offset="1" stop-color="#b2ef43"/></linearGradient>
+</defs>
+<rect width="126" height="126" x="1" y="1" rx="31" fill="url(#shell)" stroke="#414446" stroke-width="2"/>
+<path fill="url(#fold)" d="M37 33H57L74 60 60 80 37 44Z"/>
+<path fill="url(#edge)" d="M12 95 33 39Q35 33 41 33H58L37 91Q36 95 31 95Z"/>
+<path fill="url(#edge)" d="M48 63 81 36Q85 33 90 33H103L88 73 76 65 67 91Q66 95 61 95H43L51 73Z"/>
+<path fill="#f3ffd4" d="M86 74 110 87Q113 89 110 91L86 104Q82 106 82 101V77Q82 72 86 74Z"/>
+</svg>

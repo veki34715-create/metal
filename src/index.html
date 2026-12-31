@@ -1,0 +1,715 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Metal • Replay</title>
+    <link rel="icon" href="/logo.svg" />
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        color-scheme: dark;
+        --acid: #c0f659;
+        --faint: #a5a9ae;
+        --line: #2b2e31;
+        --panel: #191b1e;
+      }
+      body {
+        margin: 0;
+        background: #101113;
+        color: #f7f8f6;
+        font:
+          14px/1.5 "Segoe UI",
+          system-ui,
+          sans-serif;
+      }
+      aside {
+        position: fixed;
+        inset: 0 auto 0 0;
+        width: 220px;
+        padding: 27px 18px;
+        background: #151619;
+        border-right: 1px solid var(--line);
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .brand {
+        font-size: 23px;
+        font-weight: 800;
+        letter-spacing: -1px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin: 0 10px 38px;
+      }
+      .brand img {
+        width: 37px;
+      }
+      .brand i {
+        font-style: normal;
+        letter-spacing: -1.6px;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        color: inherit;
+        padding: 9px 13px;
+        background: #212327;
+        min-width: 0;
+      }
+      button,
+      a {
+        cursor: pointer;
+        font-weight: 600;
+        transition:
+          background 0.15s,
+          color 0.15s;
+      }
+      button:hover {
+        background: #34373b;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      .primary {
+        color: #12170c;
+        background: var(--acid);
+        border-color: transparent;
+      }
+      .primary:hover {
+        background: #d6ff82;
+      }
+      .nav,
+      .subtle {
+        background: none;
+        color: var(--faint);
+        border-color: transparent;
+        text-align: left;
+      }
+      .nav {
+        display: flex;
+        align-items: center;
+        gap: 13px;
+        font-size: 15px;
+        padding: 11px 14px;
+      }
+      .nav svg,
+      button svg {
+        width: 19px;
+        height: 19px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.75;
+        stroke-linejoin: round;
+        stroke-linecap: round;
+        vertical-align: -4px;
+      }
+      .nav.active {
+        background: #262d20;
+        color: var(--acid);
+      }
+      .spacer {
+        flex: 1;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      main {
+        margin-left: 220px;
+        padding: 0 clamp(24px, 4vw, 70px) 55px;
+        max-width: 1800px;
+      }
+      header {
+        height: 82px;
+        border-bottom: 1px solid var(--line);
+        margin-bottom: 38px;
+      }
+      #status {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 600;
+      }
+      #status:before {
+        content: "";
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #999;
+      }
+      #status.live:before {
+        background: #ff6262;
+        box-shadow: 0 0 0 5px #ff62621c;
+      }
+      kbd,
+      .badge {
+        font: 600 12px monospace;
+        border-radius: 5px;
+        padding: 3px 6px;
+        background: #1112;
+        border: 1px solid #80808055;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: 31px;
+        letter-spacing: -1px;
+      }
+      h2 {
+        font-size: 19px;
+        letter-spacing: -0.4px;
+      }
+      h3 {
+        font-size: 16px;
+      }
+      small,
+      .muted,
+      label {
+        color: var(--faint);
+        font-size: 13px;
+      }
+      label {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        font-weight: 500;
+        min-width: 0;
+      }
+      label.check {
+        flex-direction: row;
+        align-items: center;
+      }
+      input,
+      select {
+        background: #101113;
+        color: white;
+        width: 100%;
+        accent-color: var(--acid);
+        font-weight: 400;
+      }
+      input:focus,
+      select:focus {
+        outline: 1px solid var(--acid);
+      }
+      input[type="checkbox"] {
+        width: auto;
+      }
+      a {
+        color: var(--acid);
+      }
+      .panel,
+      dialog {
+        background: var(--panel);
+        padding: 22px;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        margin-top: 18px;
+      }
+      dialog {
+        margin: auto;
+        max-width: min(760px, 94vw);
+        width: 100%;
+        max-height: 91vh;
+        color: white;
+      }
+      dialog::backdrop {
+        background: #070809d9;
+      }
+      .tabs {
+        margin: 22px 0;
+        gap: 6px;
+      }
+      .tabs button {
+        border: 0;
+        background: none;
+        color: var(--faint);
+        padding: 7px 13px;
+        border-radius: 7px;
+      }
+      .tabs button.active {
+        background: #2b2e31;
+        color: white;
+      }
+      #search {
+        max-width: 240px;
+        background: #191b1e;
+      }
+      #cards {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr));
+        gap: 22px;
+      }
+      .card {
+        cursor: pointer;
+        min-width: 0;
+        padding: 0;
+        text-align: left;
+        border: none;
+        background: none;
+        overflow: hidden;
+      }
+      .card:hover {
+        background: #1b1d20;
+      }
+      .card h3 {
+        margin: 10px 0 2px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .thumb {
+        position: relative;
+        display: grid;
+        place-items: center;
+        aspect-ratio: 16/9;
+        border-radius: 12px;
+        overflow: hidden;
+        background: #212327;
+        color: #999;
+      }
+      video {
+        width: 100%;
+        max-height: 48vh;
+        background: black;
+        border-radius: 9px;
+        display: block;
+      }
+      .thumb video {
+        height: 100%;
+        object-fit: contain;
+        position: absolute;
+      }
+      .thumb span {
+        position: absolute;
+        background: #090a0bd9;
+        padding: 2px 6px;
+        border-radius: 4px;
+        bottom: 9px;
+        right: 9px;
+        font-size: 12px;
+      }
+      .thumb b {
+        position: absolute;
+        top: 10px;
+        left: 10px;
+        background: var(--acid);
+        color: #111;
+        padding: 2px 7px;
+        border-radius: 5px;
+        font-size: 12px;
+      }
+      .grid {
+        display: grid;
+        gap: 16px;
+        grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+      }
+      .panel > * + *,
+      dialog > * + * {
+        margin-top: 16px;
+      }
+      #empty {
+        text-align: center;
+        border-radius: 15px;
+        border: 1px dashed #393c3f;
+        padding: clamp(35px, 8vh, 100px) 24px;
+        background:
+          radial-gradient(ellipse at 50% 30%, #22271e, transparent 58%), #151619;
+      }
+      #empty p {
+        margin: 9px auto 22px;
+        max-width: 395px;
+        color: var(--faint);
+      }
+      #empty img {
+        width: 90px;
+        transform: rotate(-9deg);
+        margin: 18px 0 30px;
+        box-shadow:
+          0 0 0 7px #141517,
+          0 0 0 8px #3a4034,
+          0 0 0 18px #181d16,
+          0 0 0 19px #303529;
+        border-radius: 24px;
+      }
+      #log {
+        font-size: 12px;
+        overflow-wrap: anywhere;
+        white-space: pre-wrap;
+        padding: 12px;
+        color: var(--faint);
+      }
+      #toast {
+        position: fixed;
+        bottom: 25px;
+        right: 24px;
+        max-width: min(520px, 90vw);
+        border: 1px solid #424549;
+        border-radius: 10px;
+        padding: 14px 21px;
+        background: #282c2f;
+        z-index: 5;
+        overflow-wrap: anywhere;
+      }
+      #toast:empty,
+      [hidden] {
+        display: none !important;
+      }
+      .compact {
+        gap: 10px;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(95px, 1fr));
+      }
+      code {
+        color: var(--acid);
+        word-break: break-all;
+      }
+      .danger {
+        color: #ff9797;
+      }
+      #timeline {
+        display: flex;
+        gap: 4px;
+        margin-top: 18px;
+        overflow: auto;
+      }
+      #timeline button {
+        background: #33412a;
+        color: #c5f781;
+        border: 1px solid #58713d;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        min-width: 70px;
+      }
+      @media (max-width: 850px) {
+        aside {
+          position: static;
+          width: auto;
+          flex-direction: row;
+          flex-wrap: wrap;
+          align-items: center;
+          padding: 12px;
+        }
+        .brand {
+          margin: 0 8px;
+        }
+        .nav {
+          font-size: 13px;
+          padding: 7px;
+          gap: 6px;
+        }
+        main {
+          margin: 0;
+          padding: 0 15px 40px;
+        }
+        header {
+          height: auto;
+          padding: 16px 0;
+          margin-bottom: 20px;
+        }
+        #log {
+          display: none;
+        }
+        .spacer {
+          flex: auto;
+        }
+        #search {
+          max-width: none;
+        }
+        .nav svg {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <aside>
+      <div class="brand"><img src="/logo.svg" alt="" /><i>Metal</i></div>
+      <button class="nav active" data-tab="library">
+        <svg viewBox="0 0 24 24">
+          <path d="M3 5h14v14H3zM21 7v10M9 10l3 2-3 2z" /></svg
+        >Library
+      </button>
+      <button class="nav" data-tab="editor">
+        <svg viewBox="0 0 24 24">
+          <path d="m9 9 11 11M9 15 20 4" />
+          <circle cx="6" cy="6" r="4" />
+          <circle cx="6" cy="18" r="4" /></svg
+        >Editor
+      </button>
+      <button class="nav" data-tab="record">
+        <svg viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9" />
+          <circle cx="12" cy="12" r="4" /></svg
+        >Capture
+      </button>
+      <button class="nav" data-tab="sharing">
+        <svg viewBox="0 0 24 24">
+          <path
+            d="M6 18a5 5 0 0 1-1-10 7 7 0 0 1 13 1 4.5 4.5 0 0 1 0 9H6Z"
+          /></svg
+        >Cloud
+      </button>
+      <div class="spacer"></div>
+      <div id="log"></div>
+      <button class="nav" onclick="api('folder')">Open folder ↗</button>
+      <button class="nav" onclick="quit()">Quit Metal</button>
+    </aside>
+    <main>
+      <header class="row">
+        <div id="status">Connecting</div>
+        <small id="live"></small>
+        <div class="spacer"></div>
+        <button id="voice" onclick="speech()">Voice off</button>
+        <button id="switch" onclick="toggle()">Start recording</button>
+        <button id="clip" class="primary" onclick="api('clip')">
+          Save replay
+        </button>
+      </header>
+      <section id="library">
+        <div class="row">
+          <h1>Library</h1>
+          <div class="spacer"></div>
+          <button onclick="$('#files').click()">＋ Import media</button
+          ><input
+            id="files"
+            type="file"
+            accept="video/*,audio/*,image/*,.mkv"
+            multiple
+            hidden
+          />
+        </div>
+        <div class="row tabs" id="filters">
+          <button class="active">All</button><button>Auto clips</button
+          ><button>Sessions</button><button>Exports</button
+          ><button>Cloud</button>
+          <div class="spacer"></div>
+          <input
+            id="search"
+            type="search"
+            placeholder="Search clips, games or tags"
+            oninput="cards()"
+          />
+        </div>
+        <div id="cards"></div>
+        <div id="empty" hidden>
+          <img src="/logo.svg" alt="" />
+          <h2>Ready for your first replay?</h2>
+          <p id="emptyText"></p>
+          <button class="primary" onclick="tab('record')">
+            Set up capture
+          </button>
+        </div>
+      </section>
+      <section id="record" hidden>
+        <h1>Capture</h1>
+        <form onsubmit="settings(event)">
+          <div class="panel">
+            <h2>Recording</h2>
+            <div class="grid">
+              <label
+                >Start recording<select name="mode">
+                  <option value="manual">Manually</option>
+                  <option value="games">When a game opens</option>
+                  <option value="desktop">When Metal opens</option>
+                </select></label
+              >
+              <label
+                >Save mode<select name="session">
+                  <option value="false">Instant replay</option>
+                  <option value="true">Full session with bookmarks</option>
+                </select></label
+              >
+              <label
+                >Replay length in seconds<input
+                  name="seconds"
+                  type="number"
+                  min="15"
+                  max="1200"
+                  required
+              /></label>
+              <label
+                >Monitor index, starting at 0<input
+                  name="monitor"
+                  type="number"
+                  min="0"
+                  required
+              /></label>
+            </div>
+            <label
+              >Game process names, separated by commas<input name="games"
+            /></label>
+            <p class="muted">
+              Game detection records the selected display, including other
+              windows. Full sessions keep all segments on disk until export.
+            </p>
+          </div>
+          <div class="panel">
+            <h2>Video and audio</h2>
+            <div class="grid">
+              <label
+                >Encoder<select name="encoder">
+                  <option value="lean">Lean • Windows MJPEG</option>
+                  <option value="h264_nvenc">NVIDIA NVENC</option>
+                  <option value="h264_amf">AMD AMF</option>
+                  <option value="h264_qsv">Intel Quick Sync</option>
+                  <option value="h264_videotoolbox">Apple VideoToolbox</option>
+                  <option value="libx264">Software H.264</option>
+                </select></label
+              >
+              <label
+                >Width in pixels<input
+                  name="width"
+                  type="number"
+                  min="320"
+                  max="3840"
+                  step="2"
+                  required /></label
+              ><label
+                >Frames per second<input
+                  name="fps"
+                  min="10"
+                  max="120"
+                  type="number"
+                  required
+              /></label>
+            </div>
+            <p class="muted">
+              Lean uses more disk space to keep RAM low. Windows NVENC records
+              at native display resolution. Hardware modes require compatible
+              drivers and FFmpeg.
+            </p>
+            <label>48 kHz audio tracks<input name="audio" /></label>
+            <p class="muted" id="audioHelp"></p>
+          </div>
+          <div class="panel">
+            <h2>Automatic highlights</h2>
+            <p id="keyHelp"></p>
+            <p class="muted">
+              In Counter-Strike 2, place the integration file in game/csgo/cfg
+              and restart the game. Keep this file private.
+            </p>
+            <button type="button" onclick="gsi()">
+              Download CS2 integration
+            </button>
+            <button type="button" onclick="copy(token)">
+              Copy local API token
+            </button>
+          </div>
+          <p class="row" style="margin-top: 20px">
+            <button class="primary">Save settings</button
+            ><small>Stop recording before changing settings.</small>
+          </p>
+        </form>
+      </section>
+      <section id="sharing" hidden>
+        <h1>Cloud</h1>
+        <form onsubmit="settings(event)">
+          <div class="panel">
+            <h2>Connect your Metal server</h2>
+            <p class="muted">
+              Use your own server to sync clips and create viewing links. Anyone
+              with a link can watch until it expires. Publishing adds the clip
+              to the server’s public profile.
+            </p>
+            <div class="grid">
+              <label
+                >Server URL<input
+                  type="url"
+                  name="cloud"
+                  placeholder="https://clips.example.org" /></label
+              ><label
+                >Server secret<input
+                  type="password"
+                  name="key"
+                  autocomplete="off"
+              /></label>
+            </div>
+            <label class="check"
+              ><input type="checkbox" name="auto_upload" />Automatically upload
+              new videos with permanent unlisted links</label
+            >
+            <div class="row">
+              <button class="primary">Save settings</button
+              ><button type="button" onclick="api('sync')">Sync library</button
+              ><a id="profile" target="_blank" rel="noreferrer"
+                >View profile ↗</a
+              >
+            </div>
+          </div>
+        </form>
+      </section>
+      <section id="editor" hidden>
+        <div class="row">
+          <h1>Editor</h1>
+          <div class="spacer"></div>
+          <button onclick="resetEdit()">Clear timeline</button
+          ><button class="primary" onclick="render()">Export MP4</button>
+        </div>
+        <div class="panel">
+          <video id="preview" controls preload="metadata"></video>
+          <div class="row">
+            <select id="source" style="flex: 1"></select
+            ><button onclick="addCut($('#source').value)">＋ Add cut</button
+            ><button onclick="addLayer()">＋ Add layer</button>
+          </div>
+          <div id="timeline"></div>
+          <p class="muted">
+            Preview shows the source clip. Set in and out points in seconds.
+            Layers and effects apply on export.
+          </p>
+        </div>
+        <div id="cuts"></div>
+        <div id="layers"></div>
+        <div class="panel">
+          <h2>Export</h2>
+          <div class="grid">
+            <label>Video name<input id="name" value="My montage" /></label>
+            <label
+              >Format<select id="format">
+                <option value="landscape">1080p • X / Reddit</option>
+                <option value="720">720p • Discord</option>
+                <option value="vertical">9:16 • TikTok / Shorts</option>
+                <option value="square">1:1 • Social</option>
+              </select></label
+            >
+            <label
+              >Effect<select id="effect">
+                <option value="">Original</option>
+                <option value="vivid">Vivid</option>
+                <option value="mono">Monochrome</option>
+                <option value="fade">Fade in</option>
+                <option value="mirror">Mirror</option>
+                <option value="negative">Negative</option>
+              </select></label
+            >
+          </div>
+          <div class="row">
+            <label class="check"
+              ><input id="watermark" type="checkbox" />Metal watermark</label
+            ><label class="check"
+              ><input id="outro" type="checkbox" />Metal outro</label
+            >
+          </div>
+        </div>
+      </section>
+    </main>
+    <dialog id="detail"></dialog>
+    <div id="toast" role="status"></div>
+    <script src="/app.js"></script>
+  </body>
+</html>

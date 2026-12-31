@@ -1,0 +1,28 @@
+name: Build Metal
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable --no-self-update
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libx11-dev ffmpeg xvfb xauth x11-xserver-utils
+      - run: cargo build --release --locked
+      - run: cargo test --locked
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a cargo test --locked --test smoke -- --ignored
+      - uses: actions/upload-artifact@v4
+        with:
+          name: metal-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            target/release/metal
+            target/release/metal.exe
+            LICENSE
+            README.md
