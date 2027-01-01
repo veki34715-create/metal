@@ -234,15 +234,18 @@ fn route(req: &mut Request, app: &App, base: &str) -> Result<ResponseBox> {
     }
     ensure!(url == "/api", "Unknown endpoint");
     let v = body(req)?;
+    Ok(data(dispatch(app, base, &v)?))
+}
+pub fn dispatch(app: &App, base: &str, v: &Value) -> Result<Value> {
     let cmd = v["cmd"].as_str().unwrap_or_default();
     let key = v["id"].as_str().unwrap_or_default().to_owned();
     match cmd {
         "state" => {
             let config = app.config();
             let s = app.status.lock().unwrap();
-            return Ok(data(
+            return Ok(
                 json!({"version":env!("CARGO_PKG_VERSION"),"free_mb":fs2::available_space(".")?/1048576,"presets":controls::PRESETS,"settings":config,"message":s.message,"recording":s.recording,"seconds":s.seconds,"game":s.game,"jobs":s.jobs,"warnings":s.warnings,"marks":s.bookmarks,"hotkey":s.hotkey,"os":env::consts::OS,"dir":env::current_dir()?.join("library")}),
-            ));
+            );
         }
         "list" => {
             let mut items = vec![];
@@ -254,7 +257,7 @@ fn route(req: &mut Request, app: &App, base: &str) -> Result<ResponseBox> {
                 item["local"] = json!(local);
                 items.push(item);
             }
-            return Ok(data(json!(items)));
+            return Ok(json!(items));
         }
         "settings" => {
             let c: Settings = serde_json::from_value(v["settings"].clone())?;
@@ -284,7 +287,7 @@ fn route(req: &mut Request, app: &App, base: &str) -> Result<ResponseBox> {
                 .map(|field| format!(r#""{field}" "1""#))
                 .collect::<Vec<_>>()
                 .join(" ");
-            return Ok(data(json!({"config":format!(r#""Metal"
+            return Ok(json!({"config":format!(r#""Metal"
 {{
  "uri" "{base}/{game}"
  "timeout" "5.0"
@@ -293,7 +296,7 @@ fn route(req: &mut Request, app: &App, base: &str) -> Result<ResponseBox> {
  "heartbeat" "15.0"
  "auth" {{ "token" "{}" }}
  "data" {{ {data_fields} }}
-}}"#,app.integration_token)})));
+}}"#,app.integration_token)}));
         }
         "updates" => app.job(|_| {
             let mut response =
@@ -365,7 +368,7 @@ fn route(req: &mut Request, app: &App, base: &str) -> Result<ResponseBox> {
         "free" => app.job(move |app| cloud::free(app, &key)),
         _ => bail!("Unknown command"),
     }
-    Ok(data(json!({"ok":true})))
+    Ok(json!({"ok":true}))
 }
 fn get_name(s: &str) -> Result<Vec<u8>> {
     ensure!(

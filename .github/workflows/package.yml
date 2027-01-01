@@ -26,7 +26,7 @@ jobs:
           [[ "$RUN_ID" =~ ^[0-9]+$ ]]
           sha=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" --jq 'select(.conclusion=="success" and .head_branch=="main" and .event=="push" and .path==".github/workflows/build.yml")|.head_sha')
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
-          test "$sha" = "$(gh release view v1.0.0 --json isDraft,targetCommitish --jq 'select(.isDraft)|.targetCommitish')"
+          test "$sha" = "$(gh release view v1.1.0 --json isDraft,targetCommitish --jq 'select(.isDraft)|.targetCommitish')"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
@@ -49,4 +49,4 @@ jobs:
       - name: Attach files to draft
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload v1.0.0 dist/MetalSetup* dist/SHA256SUMS
+        run: gh release upload v1.1.0 dist/MetalSetup* dist/SHA256SUMS

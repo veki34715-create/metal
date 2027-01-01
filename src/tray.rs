@@ -58,7 +58,7 @@ fn menu(window: HWND, app: &App) -> i32 {
         selected
     }
 }
-pub fn launch(app: App, url: String) -> thread::JoinHandle<()> {
+pub fn launch(app: App) -> thread::JoinHandle<()> {
     thread::spawn(move || unsafe {
         let module = GetModuleHandleW(null());
         // The built-in window class owns its message queue on this dedicated UI thread.
@@ -130,7 +130,7 @@ pub fn launch(app: App, url: String) -> thread::JoinHandle<()> {
             };
             let action = match selected {
                 1 => {
-                    if let Err(e) = open(&url) {
+                    if let Err(e) = env::current_exe().and_then(|exe| Command::new(exe).spawn()) {
                         app.say(e);
                     }
                     continue;

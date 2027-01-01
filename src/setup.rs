@@ -44,9 +44,9 @@ pub fn install() -> Result<()> {
     #[cfg(windows)]
     let destination = {
         let prompt = if missing {
-            "Install Metal Replay for this user and install FFmpeg Essentials through WinGet? This requires an internet connection and an additional download. Review the FFmpeg package and WinGet terms before continuing."
+            "Install Metal Replay with a desktop shortcut and install FFmpeg Essentials through WinGet? This requires an internet connection and an additional download. Review the FFmpeg package and WinGet terms before continuing."
         } else {
-            "Install Metal Replay in your Start menu and launch it?"
+            "Install Metal Replay in your Start menu, add a desktop shortcut and launch it?"
         };
         if !confirm(prompt) {
             return Ok(());
@@ -97,6 +97,34 @@ pub fn install() -> Result<()> {
         let _ = fs::remove_file(temp);
         return Err(e).context("Close Metal Replay and retry Setup");
     }
+    #[cfg(windows)]
+    if let Err(e) = desktop_shortcut(&destination) {
+        confirm(&format!(
+            "Installed in the Start menu. Desktop shortcut unavailable: {e}"
+        ));
+    }
     Command::new(destination).spawn()?;
     Ok(())
+}
+
+#[cfg(windows)]
+fn desktop_shortcut(target: &Path) -> Result<()> {
+    use windows::Win32::{System::Com::*, UI::Shell::*};
+    use windows::core::{HSTRING, Interface};
+    unsafe {
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+        let result = (|| -> Result<()> {
+            let desktop = SHGetKnownFolderPath(&FOLDERID_Desktop, KF_FLAG_DEFAULT, None)?;
+            let dir = desktop.to_string();
+            CoTaskMemFree(Some(desktop.0.cast()));
+            let path = PathBuf::from(dir?).join("Metal Replay.lnk");
+            let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+            link.SetPath(&HSTRING::from(target))?;
+            let file: IPersistFile = link.cast()?;
+            file.Save(&HSTRING::from(path.as_path()), true)?;
+            Ok(())
+        })();
+        CoUninitialize();
+        result
+    }
 }

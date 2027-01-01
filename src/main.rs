@@ -18,7 +18,9 @@ use std::{
 mod capture;
 mod cloud;
 mod controls;
+mod desktop;
 mod hotkey;
+mod ipc;
 mod lean;
 mod media;
 #[cfg(windows)]
@@ -31,6 +33,7 @@ mod web;
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 struct Settings {
+    api: bool,
     mode: String,
     seconds: u64,
     session: bool,
@@ -53,7 +56,7 @@ struct Settings {
 }
 impl Default for Settings {
     fn default() -> Self {
-        Self{hotkey:8,alerts:true,profiles:String::new(),webhook:String::new(),login:false,reserve_mb:512,window:String::new(), mode:"manual".into(),seconds:30,session:false,games:"cs2,valorant-win64-shipping,rocketleague,fortniteclient-win64-shipping,r5apex,overwatch,gta5,gta5_enhanced,league of legends,dota2,eldenring,deadlock,helldivers2,marvel-win64-shipping,bf2042,tslgame,cyberpunk2077,rustclient,robloxplayerbeta,minecraft.windows".into(),
+        Self{api:false,hotkey:8,alerts:true,profiles:String::new(),webhook:String::new(),login:false,reserve_mb:512,window:String::new(), mode:"manual".into(),seconds:30,session:false,games:"cs2,valorant-win64-shipping,rocketleague,fortniteclient-win64-shipping,r5apex,overwatch,gta5,gta5_enhanced,league of legends,dota2,eldenring,deadlock,helldivers2,marvel-win64-shipping,bf2042,tslgame,cyberpunk2077,rustclient,robloxplayerbeta,minecraft.windows".into(),
  monitor:0,fps:24,width:854,encoder:"lean".into(),
  audio:if cfg!(windows){"system"}else{""}.into(),cloud:String::new(),key:String::new(),auto_upload:false}
     }
@@ -239,6 +242,18 @@ impl App {
         });
     }
 }
+fn exclusive(name: &str) -> Result<Option<File>> {
+    let file = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(name)?;
+    match fs2::FileExt::try_lock_exclusive(&file) {
+        Ok(()) => Ok(Some(file)),
+        Err(e) if e.raw_os_error() == fs2::lock_contended_error().raw_os_error() => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
 fn run() -> Result<()> {
     #[cfg(target_os = "linux")]
     lean::init();
@@ -281,41 +296,57 @@ fn run() -> Result<()> {
     for p in ["library", "buffer", "jobs"] {
         fs::create_dir_all(p)?;
     }
+    if arg.is_empty() || arg == "desktop" {
+        return desktop::launch();
+    }
+    ensure!(
+        matches!(
+            arg.as_str(),
+            "background" | "api" | "start" | "clip" | "stop" | "screenshot" | "quit" | "status"
+        ),
+        "Unknown Metal command"
+    );
+    let Some(_lock) = exclusive("instance.lock")? else {
+        if arg == "background" {
+            return Ok(());
+        }
+        ensure!(arg != "api", "Quit Metal before starting in API mode");
+        let state = ipc::call(json!({"cmd":if arg=="status"{"state"}else{&arg}}))?;
+        if arg == "status" {
+            println!(
+                "Recording: {} · {} seconds",
+                state["recording"], state["seconds"]
+            );
+        }
+        return Ok(());
+    };
+    ensure!(
+        matches!(arg.as_str(), "background" | "start" | "api"),
+        "Metal is not running"
+    );
     #[cfg(windows)]
     if env::var_os("METAL_UNCAPPED").is_none() && !native::budget() {
         eprintln!("Working set limit unavailable");
     }
     let addr = env::var("METAL_PORT")
-        .unwrap_or("17848".into())
-        .parse::<u16>()?;
+        .ok()
+        .and_then(|p| p.parse::<u16>().ok())
+        .unwrap_or(17848);
     let base = format!("http://127.0.0.1:{addr}");
-    let lock = File::options()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open("instance.lock")?;
-    if fs2::FileExt::try_lock_exclusive(&lock).is_err() {
-        let token = fs::read_to_string("token")?;
-        if matches!(
-            arg.as_str(),
-            "clip" | "screenshot" | "stop" | "start" | "quit"
-        ) {
-            ureq::post(format!("{base}/api"))
-                .header("X-Metal", &token)
-                .send(serde_json::to_vec(&json!({"cmd":arg}))?)?;
-        } else {
-            open(&format!("{base}/#{token}"))?
-        }
-        return Ok(());
-    }
-    let server =
-        tiny_http::Server::http(format!("127.0.0.1:{addr}")).map_err(|e| anyhow::anyhow!("{e}"))?;
     let settings: Settings = if Path::new("settings.json").exists() {
         load("settings.json")?
     } else {
         Settings::default()
     };
     settings.validate()?;
+    let server = if settings.api || arg == "api" {
+        Some(
+            tiny_http::Server::http(format!("127.0.0.1:{addr}"))
+                .map_err(|e| anyhow::anyhow!("{e}"))?,
+        )
+    } else {
+        None
+    };
     let token = if Path::new("token").exists() {
         fs::read_to_string("token")?
     } else {
@@ -343,12 +374,12 @@ fn run() -> Result<()> {
         render: Default::default(),
         library: Default::default(),
     };
+    ipc::serve(app.clone(), base.clone())?;
     #[cfg(windows)]
-    let tray = tray::launch(app.clone(), format!("{base}/#{token}"));
-    let worker = app.clone();
-    thread::spawn(move || web::serve(server, worker, base.clone()));
-    if arg != "background" && arg != "start" {
-        open(&format!("http://127.0.0.1:{addr}/#{token}"))?;
+    let tray = tray::launch(app.clone());
+    if let Some(server) = server {
+        let worker = app.clone();
+        thread::spawn(move || web::serve(server, worker, base));
     }
     if arg == "start" {
         app.tx.send(capture::Action::Start)?;

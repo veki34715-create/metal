@@ -29,7 +29,7 @@ impl Metal {
         let dir = std::env::temp_dir().join(format!("metal-test-{}-{port}", std::process::id()));
         fs::create_dir(&dir).unwrap();
         let child = Command::new(env!("CARGO_BIN_EXE_metal"))
-            .arg("background")
+            .arg("api")
             .env("METAL_HOME", &dir)
             .env("METAL_PORT", port.to_string())
             .spawn()
@@ -247,4 +247,43 @@ fn medal_import() {
         .join("library")
         .join(format!("{}.mp4", clips[0]["id"].as_str().unwrap()));
     assert_eq!(fs::read(file).unwrap(), fs::read(source).unwrap());
+}
+
+#[test]
+fn desktop_control_without_http() {
+    // Even an occupied API port must not prevent the desktop recorder from starting.
+    let occupied = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = occupied.local_addr().unwrap().port();
+    let dir = std::env::temp_dir().join(format!("metal-ipc-{}-{port}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let launch = |arg: &str| {
+        Command::new(env!("CARGO_BIN_EXE_metal"))
+            .arg(arg)
+            .env("METAL_HOME", &dir)
+            .env("METAL_PORT", port.to_string())
+            .spawn()
+            .unwrap()
+    };
+    let mut child = launch("background");
+    let started = Instant::now();
+    loop {
+        assert!(
+            started.elapsed() < Duration::from_secs(8),
+            "No local IPC listener"
+        );
+        #[cfg(windows)]
+        if dir.join("pipe-id").exists() {
+            break;
+        }
+        #[cfg(unix)]
+        if dir.join("desktop.sock").exists() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    thread::sleep(Duration::from_millis(100));
+    assert!(launch("status").wait().unwrap().success());
+    assert!(launch("quit").wait().unwrap().success());
+    assert!(child.wait().unwrap().success());
+    fs::remove_dir_all(dir).unwrap();
 }
