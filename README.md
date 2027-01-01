@@ -6,15 +6,17 @@ Metal is a free, MIT-licensed gameplay recorder and clip editor. It's an early a
 
 Metal Replay opens in a native Rust desktop window built with egui. It works offline and needs no browser or web server. The window talks to the recorder through a Windows named pipe or a private Unix socket. Close it to release the graphics resources while keeping capture active. Metal uses FFmpeg and FFprobe for media processing.
 
-## Install 1.1.0
+## Install 1.1.1
 
-Download [Metal Setup](https://github.com/veki34715-create/metal/releases/tag/v1.1.0). Setup uses the system package manager for FFmpeg to keep the installer small. The dependency download is separate and can be much larger than Metal. Before upgrading from 1.0.0, use Quit Metal in the old dashboard or Windows tray. Closing the old tab alone leaves the recorder running. Keep the existing data folder to retain clips and settings. These builds do not have a publisher certificate or Apple notarization. Verify the SHA256SUMS file before installing.
+Download [Metal Setup](https://github.com/veki34715-create/metal/releases/tag/v1.1.1). Windows Setup includes the media tools. Linux and macOS may download additional packages. Before upgrading from a previous version, use Quit Metal in the old dashboard or Windows tray. Closing the old tab alone leaves the recorder running. Keep the existing data folder to retain clips and settings. These builds do not have a publisher certificate or Apple notarization. Verify the SHA256SUMS file before installing.
 
-- **Windows x64** · Run the MetalSetup EXE. It copies Metal Replay to your user Start menu, creates a desktop shortcut and offers to install Gyan FFmpeg Essentials via WinGet. If the tools are missing after installation, sign out and back in to refresh PATH.
+- **Windows x64** · Run the MetalSetup EXE. It copies Metal Replay to your user Start menu, creates a desktop shortcut and installs its own FFmpeg and FFprobe under `%LOCALAPPDATA%\Metal\Tools\ffmpeg-9.1`. No WinGet, PATH changes or separate downloads are required. Allow 250 MB free for a new installation or 500 MB for repair. Run Setup again to repair damaged tools.
 - **macOS Apple silicon** · Extract the ZIP and open Metal Setup. It installs Metal Replay in your personal Applications folder. Install [Homebrew](https://brew.sh) first if you need FFmpeg. macOS may block unnotarized apps.
-- **Linux x86-64** · Use Ubuntu 24.04 or a compatible Debian-based distribution with glibc 2.39 or newer. From Downloads run `sudo apt install ./MetalSetup-1.1.0-Linux-x64.deb` and launch Metal Replay in an Xorg session. The terminal command is `metal-replay`.
+- **Linux x86-64** · Use Ubuntu 24.04 or a compatible Debian-based distribution with glibc 2.39 or newer. From Downloads run `sudo apt install ./MetalSetup-1.1.1-Linux-x64.deb` and launch Metal Replay in an Xorg session. The terminal command is `metal-replay`.
 
-For a source build, install stable Rust, a recent full FFmpeg with FFprobe, libx264 and drawtext, and X11 development headers on Linux. Run `cargo build --release --locked`. The output is in `target/release`. Run `rustc --edition 2024 packaging/package.rs -o pack`, then `./pack Linux target/release/metal x64` in a clean checkout for Linux packaging. Use Windows or macOS with the corresponding binary and architecture for other targets.
+For a source build, install stable Rust, a recent full FFmpeg with FFprobe, libx264 and drawtext, and X11 development headers on Linux. Run `cargo build --release --locked`. The output is in `target/release`. Run `rustc --edition 2024 packaging/package.rs -o pack`, then `./pack Linux target/release/metal x64` in a clean checkout for Linux packaging. For the Windows installer follow the media and windows-setup jobs in .github/workflows/build.yml. The fourth packaging argument is the verified tools.xz payload.
+
+Windows Setup distributes unmodified [Gyan FFmpeg Essentials 9.1](https://github.com/GyanD/codexffmpeg/releases/tag/9.1) binaries as separate programs under GPLv3. See [FFmpeg source](https://github.com/FFmpeg/FFmpeg/tree/74e4393595), [library information](https://www.gyan.dev/ffmpeg/builds/#libraries), and the accompanying LICENSE and README.txt in the tools directory. Metal itself is MIT licensed.
 
 ## Run Metal
 

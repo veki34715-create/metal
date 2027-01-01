@@ -9,12 +9,19 @@ fn main() -> std::io::Result<()> {
         fs::create_dir_all("dist")?;
         fs::canonicalize("dist")
     })?;
-    let out = base.join(format!("MetalSetup-1.1.0-{platform}-{arch}.asset"));
+    let out = base.join(format!("MetalSetup-1.1.1-{platform}-{arch}.asset"));
     let root = base.join(format!("stage-{platform}-{arch}"));
     fs::create_dir(&root)?;
     match platform.as_str() {
         "Windows" => {
-            fs::copy(binary, out.with_extension("exe"))?;
+            use std::io::Write;
+            let file = out.with_extension("exe");
+            let offset = fs::copy(binary, &file)?;
+            let mut output = fs::OpenOptions::new().append(true).open(file)?;
+            let mut payload = fs::File::open(&args[4])?;
+            std::io::copy(&mut payload, &mut output)?;
+            output.write_all(&offset.to_le_bytes())?;
+            output.write_all(b"METALXZ1")?;
         }
         "Linux" => {
             for d in [
@@ -28,7 +35,7 @@ fn main() -> std::io::Result<()> {
             }
             fs::write(
                 root.join("DEBIAN/control"),
-                "Package: metal-replay\nVersion: 1.1.0\nArchitecture: amd64\nMaintainer: Metal Replay <veki34715-create@users.noreply.github.com>\nDepends: libc6 (>= 2.39), libx11-6, libgl1, libegl1, libxkbcommon-x11-0, libxcursor1, libxi6, libxrandr2, ffmpeg, x11-xserver-utils, xdg-utils\nRecommends: libnotify-bin, libcanberra-gtk3-module, gnome-session-canberra\nDescription: Metal Replay gameplay recorder and clip editor for Xorg\n",
+                "Package: metal-replay\nVersion: 1.1.1\nArchitecture: amd64\nMaintainer: Metal Replay <veki34715-create@users.noreply.github.com>\nDepends: libc6 (>= 2.39), libx11-6, libgl1, libegl1, libxkbcommon-x11-0, libxcursor1, libxi6, libxrandr2, ffmpeg, x11-xserver-utils, xdg-utils\nRecommends: libnotify-bin, libcanberra-gtk3-module, gnome-session-canberra\nDescription: Metal Replay gameplay recorder and clip editor for Xorg\n",
             )?;
             fs::write(
                 root.join("usr/share/applications/metal-replay.desktop"),

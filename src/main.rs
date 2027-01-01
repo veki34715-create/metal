@@ -15,6 +15,8 @@ use std::{
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+#[cfg(any(windows, test))]
+mod bundle;
 mod capture;
 mod cloud;
 mod controls;
@@ -133,13 +135,23 @@ fn now() -> u64 {
 }
 fn command(name: &str) -> Command {
     let mut c = Command::new(if matches!(name, "ffmpeg" | "ffprobe") {
-        env::current_exe()
+        #[cfg(windows)]
+        let private = bundle::tools()
             .ok()
-            .and_then(|p| {
-                p.parent()
-                    .map(|d| d.join(format!("{name}{}", env::consts::EXE_SUFFIX)))
+            .map(|dir| dir.join(format!("{name}.exe")))
+            .filter(|p| p.is_file());
+        #[cfg(not(windows))]
+        let private: Option<PathBuf> = None;
+        private
+            .or_else(|| {
+                env::current_exe()
+                    .ok()
+                    .and_then(|p| {
+                        p.parent()
+                            .map(|d| d.join(format!("{name}{}", env::consts::EXE_SUFFIX)))
+                    })
+                    .filter(|p| p.is_file())
             })
-            .filter(|p| p.is_file())
             .or_else(|| {
                 if cfg!(target_os = "macos") {
                     ["/opt/homebrew/bin", "/usr/local/bin"]
@@ -398,6 +410,10 @@ fn main() {
         setup::confirm(&format!("{e:#}"));
         eprintln!("{e:#}");
         let _ = fs::write("metal-error.log", format!("{e:#}"));
+        #[cfg(windows)]
+        if env::args().nth(1).as_deref() == Some("--verify-bundle") {
+            std::process::exit(1);
+        }
         #[cfg(windows)]
         unsafe {
             use windows_sys::Win32::UI::WindowsAndMessaging::*;

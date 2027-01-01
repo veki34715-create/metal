@@ -1,4 +1,4 @@
-// The same executable can install itself. No nested executable payload.
+// Windows Setup carries a compressed, verified private copy of the media tools.
 use super::*;
 
 pub fn dependencies() -> bool {
@@ -40,19 +40,18 @@ pub fn confirm(msg: &str) -> bool {
 
 #[cfg(any(windows, target_os = "macos"))]
 pub fn install() -> Result<()> {
+    #[cfg(target_os = "macos")]
     let missing = !dependencies();
     #[cfg(windows)]
+    let verify = env::args().nth(1).as_deref() == Some("--verify-bundle");
+    #[cfg(windows)]
     let destination = {
-        let prompt = if missing {
-            "Install Metal Replay with a desktop shortcut and install FFmpeg Essentials through WinGet? This requires an internet connection and an additional download. Review the FFmpeg package and WinGet terms before continuing."
-        } else {
-            "Install Metal Replay in your Start menu, add a desktop shortcut and launch it?"
-        };
-        if !confirm(prompt) {
+        if !verify
+            && !confirm(
+                "Install Metal Replay with a desktop shortcut? FFmpeg and FFprobe are included. Close earlier copies of Metal before continuing. Setup needs about 250 MB of free space.",
+            )
+        {
             return Ok(());
-        }
-        if missing {
-            ensure!(command("winget.exe").args(["install","--id","Gyan.FFmpeg.Essentials","--exact","--source","winget","--silent","--accept-source-agreements","--accept-package-agreements","--disable-interactivity"]).status().context("Install Windows App Installer or add FFmpeg and FFprobe to PATH, then run Setup again.")?.success() || dependencies(),"Could not install FFmpeg Essentials. Install FFmpeg and FFprobe, then run Setup again.");
         }
         PathBuf::from(env::var_os("APPDATA").context("Missing AppData")?)
             .join("Microsoft/Windows/Start Menu/Programs/Metal Replay/Metal Replay.exe")
@@ -92,10 +91,41 @@ pub fn install() -> Result<()> {
         .context("Invalid installation folder")?;
     fs::create_dir_all(folder)?;
     let temp = folder.join(id());
+    #[cfg(target_os = "macos")]
     fs::copy(env::current_exe()?, &temp)?;
+    #[cfg(windows)]
+    {
+        let tools = bundle::tools()?;
+        let result = (|| -> Result<()> {
+            bundle::extract(&env::current_exe()?, &temp, &tools)?;
+            for name in ["ffmpeg", "ffprobe"] {
+                let mut cmd = command(name);
+                ensure!(
+                    Path::new(cmd.get_program()) == tools.join(format!("{name}.exe")),
+                    "Incorrect media tool path"
+                );
+                ensure!(
+                    cmd.arg("-version")
+                        .stdout(Stdio::null())
+                        .status()?
+                        .success(),
+                    "{name} could not start"
+                );
+            }
+            Ok(())
+        })();
+        if let Err(e) = result {
+            let _ = fs::remove_file(&temp);
+            return Err(e);
+        }
+    }
     if let Err(e) = fs::rename(&temp, &destination) {
         let _ = fs::remove_file(temp);
         return Err(e).context("Close Metal Replay and retry Setup");
+    }
+    #[cfg(windows)]
+    if verify {
+        return Ok(());
     }
     #[cfg(windows)]
     if let Err(e) = desktop_shortcut(&destination) {

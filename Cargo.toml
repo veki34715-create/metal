@@ -1,6 +1,6 @@
 [package]
 name = "metal-replay"
-version = "1.1.0"
+version = "1.1.1"
 edition = "2024"
 license = "MIT"
 publish = false
@@ -25,6 +25,8 @@ fs2 = "0.4"
 ureq = "3"
 
 [target.'cfg(windows)'.dependencies]
+lzma-rust2 = { version = "0.27", default-features = false, features = ["std","xz"] }
+sha2 = "0.11"
 windows = { version = "0.58", features = ["Win32_UI_Shell","Win32_System_Com","Win32_System_Com_StructuredStorage","Win32_Storage_FileSystem","Win32_UI_WindowsAndMessaging"] }
 windows-sys = {version = "0.61", features = ["Win32_UI_Shell","Win32_System_LibraryLoader","Win32_Graphics_Gdi","Win32_UI_WindowsAndMessaging","Win32_UI_Input_KeyboardAndMouse","Win32_System_Diagnostics_ToolHelp","Win32_System_Memory","Win32_System_Threading","Win32_Storage_FileSystem"]}
 windows-core = "0.101"
@@ -47,4 +49,11 @@ opt-level = 3
 debug = 0
 
 [profile.dev.package.jpeg-encoder]
+opt-level = 3
+
+[dev-dependencies]
+lzma-rust2 = { version = "0.27", default-features = false, features = ["std","xz"] }
+sha2 = "0.11"
+
+[profile.dev.package.lzma-rust2]
 opt-level = 3

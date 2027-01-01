@@ -46,3 +46,58 @@ jobs:
             target/release/metal.exe
             LICENSE
             README.md
+  media:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify and compress FFmpeg Essentials for offline installation
+        run: |
+          set -euo pipefail
+          curl --retry 4 -fsSL https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip -o tools.zip
+          echo "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd  tools.zip" | sha256sum -c -
+          unzip -q tools.zip
+          cd ffmpeg-9.1-essentials_build
+          cat bin/ffmpeg.exe bin/ffprobe.exe LICENSE README.txt | xz -T1 --lzma2=preset=3,dict=128MiB > ../tools.xz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-media
+          path: tools.xz
+          compression-level: 0
+
+  windows-setup:
+    needs: [build, media]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: metal-Windows-X64
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-media
+      - name: Install and repair with no PATH, then encode and probe a clip
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          rustc --edition 2024 packaging/package.rs -o pack.exe
+          .\pack.exe Windows target/release/metal.exe x64 tools.xz
+          $setup = (Resolve-Path dist/MetalSetup-1.1.1-Windows-x64.exe).Path
+          $env:LOCALAPPDATA = "$env:RUNNER_TEMP\Local Metal"
+          $env:APPDATA = "$env:RUNNER_TEMP\Roaming Metal"
+          $tools = "$env:LOCALAPPDATA\Metal\Tools\ffmpeg-9.1"
+          $app = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Metal Replay\Metal Replay.exe"
+          $env:PATH = "$env:SystemRoot\System32"
+          foreach ($attempt in 1,2) {
+            if ($attempt -eq 2) { [IO.File]::WriteAllText("$tools\ffprobe.exe", "damaged") }
+            $p = Start-Process $setup -ArgumentList '--verify-bundle' -PassThru -Wait
+            if ($p.ExitCode -ne 0) { throw "Setup failed on attempt $attempt" }
+            if ((Get-FileHash $app).Hash -ne (Get-FileHash target/release/metal.exe).Hash) { throw "Installed executable mismatch" }
+          }
+          & "$tools\ffmpeg.exe" -hide_banner -v error -f lavfi -i color=size=320x240:duration=1 -c:v libx264 test.mp4
+          if ($LASTEXITCODE) { throw "Encode failed" }
+          $video = & "$tools\ffprobe.exe" -v error -select_streams v:0 -show_entries stream=codec_name -of csv=p=0 test.mp4
+          if ($video -ne 'h264') { throw "Probe failed" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: offline-installer
+          path: dist/MetalSetup-1.1.1-Windows-x64.exe
+          compression-level: 0
