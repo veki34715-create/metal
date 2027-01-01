@@ -1,0 +1,52 @@
+name: Package tested Metal builds
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful Build Metal run on main
+        required: true
+        type: string
+permissions:
+  contents: write
+  actions: read
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      RUN_ID: ${{ inputs.run_id }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Verify the build against the draft release
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          sha=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" --jq 'select(.conclusion=="success" and .head_branch=="main" and .event=="push" and .path==".github/workflows/build.yml")|.head_sha')
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          test "$sha" = "$(gh release view v1.0.0 --json isDraft,targetCommitish --jq 'select(.isDraft)|.targetCommitish')"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.source.outputs.sha }}
+          persist-credentials: false
+      - name: Retrieve tested binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$RUN_ID" -D binaries
+      - name: Assemble installers
+        run: |
+          rustc --edition 2024 packaging/package.rs -o pack
+          ./pack Windows binaries/metal-Windows-X64/target/release/metal.exe x64
+          ./pack macOS binaries/metal-macOS-ARM64/target/release/metal arm64
+          ./pack Linux binaries/metal-Linux-X64/target/release/metal x64
+          cd dist
+          unzip -t MetalSetup*.zip
+          dpkg-deb --info MetalSetup*.deb
+          sha256sum MetalSetup* > SHA256SUMS
+      - name: Attach files to draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload v1.0.0 dist/MetalSetup* dist/SHA256SUMS
