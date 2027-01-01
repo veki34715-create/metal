@@ -1,9 +1,9 @@
 #[cfg(windows)]
-pub struct F8;
+pub struct Shortcut;
 #[cfg(windows)]
-impl F8 {
-    pub fn new() -> Option<Self> {
-        crate::native::register().then_some(Self)
+impl Shortcut {
+    pub fn new(key: u8) -> Option<Self> {
+        crate::native::register(key).then_some(Self)
     }
     pub fn pressed(&mut self) -> bool {
         crate::native::pressed()
@@ -17,14 +17,19 @@ unsafe extern "C" {
     fn CGPreflightListenEventAccess() -> bool;
 }
 #[cfg(target_os = "macos")]
-pub struct F8(bool);
+pub struct Shortcut(bool, u16);
 #[cfg(target_os = "macos")]
-impl F8 {
-    pub fn new() -> Option<Self> {
-        unsafe { CGPreflightListenEventAccess().then_some(Self(false)) }
+impl Shortcut {
+    pub fn new(key: u8) -> Option<Self> {
+        unsafe {
+            CGPreflightListenEventAccess().then_some(Self(
+                false,
+                [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111][key as usize - 1],
+            ))
+        }
     }
     pub fn pressed(&mut self) -> bool {
-        let down = unsafe { CGEventSourceKeyState(0, 100) };
+        let down = unsafe { CGEventSourceKeyState(0, self.1) };
         let edge = down && !self.0;
         self.0 = down;
         edge
@@ -40,19 +45,19 @@ unsafe extern "C" {
     fn XCloseDisplay(display: *mut std::ffi::c_void) -> i32;
 }
 #[cfg(target_os = "linux")]
-pub struct F8 {
+pub struct Shortcut {
     display: *mut std::ffi::c_void,
     code: u8,
     down: bool,
 }
 #[cfg(target_os = "linux")]
-impl F8 {
-    pub fn new() -> Option<Self> {
+impl Shortcut {
+    pub fn new(key: u8) -> Option<Self> {
         let display = unsafe { XOpenDisplay(std::ptr::null()) };
         if display.is_null() {
             return None;
         }
-        let code = unsafe { XKeysymToKeycode(display, 0xffc5) };
+        let code = unsafe { XKeysymToKeycode(display, 0xffbd + key as std::ffi::c_ulong) };
         Some(Self {
             display,
             code,
@@ -71,7 +76,7 @@ impl F8 {
     }
 }
 #[cfg(target_os = "linux")]
-impl Drop for F8 {
+impl Drop for Shortcut {
     fn drop(&mut self) {
         unsafe {
             XCloseDisplay(self.display);

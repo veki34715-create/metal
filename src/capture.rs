@@ -5,6 +5,7 @@ pub enum Action {
     Stop,
     Event(String, u64, u64, bool),
     Refresh,
+    Screenshot,
     Quit,
 }
 #[cfg(not(windows))]
@@ -31,13 +32,50 @@ fn detect(c: &Settings) -> Option<String> {
         .map(|s| s.trim().to_lowercase())
         .find(|s| !s.is_empty() && running.iter().any(|(n, _)| n == s.trim_end_matches(".exe")))
 }
+#[cfg(target_os = "linux")]
+pub fn geometry(monitor: u32) -> Result<(usize, usize, i32, i32)> {
+    let out = command("xrandr").arg("--listmonitors").output()?;
+    let line = String::from_utf8_lossy(&out.stdout);
+    let geometry = line
+        .lines()
+        .nth(monitor as usize + 1)
+        .and_then(|s| s.split_whitespace().nth(2))
+        .context("Select a connected X11 monitor")?;
+    let mut parts = geometry.split('+');
+    let mut size = parts
+        .next()
+        .unwrap()
+        .split('x')
+        .map(|n| n.split('/').next().unwrap());
+    let sw: usize = size.next().context("Missing width")?.parse()?;
+    let sh: usize = size.next().context("Missing height")?.parse()?;
+    ensure!(
+        (1..=32768).contains(&sw) && (1..=32768).contains(&sh),
+        "Unsupported geometry"
+    );
+    Ok((
+        sw,
+        sh,
+        parts.next().context("Missing X")?.parse()?,
+        parts.next().context("Missing Y")?.parse()?,
+    ))
+}
 fn encoded(dir: &Path, c: &Settings, stop: &AtomicBool) -> Result<()> {
     let mut cmd = command("ffmpeg");
     cmd.args(["-hide_banner", "-loglevel", "error", "-y"]);
     let fps = c.fps.to_string();
     #[cfg(windows)]
     {
-        if c.encoder == "h264_nvenc" {
+        if !c.window.is_empty() {
+            cmd.args([
+                "-f",
+                "gdigrab",
+                "-framerate",
+                &fps,
+                "-i",
+                &format!("title={}", c.window),
+            ]);
+        } else if c.encoder == "h264_nvenc" {
             cmd.args([
                 "-f",
                 "lavfi",
@@ -66,27 +104,9 @@ fn encoded(dir: &Path, c: &Settings, stop: &AtomicBool) -> Result<()> {
     }
     #[cfg(target_os = "linux")]
     {
-        let out = command("xrandr").arg("--listmonitors").output()?;
-        let line = String::from_utf8_lossy(&out.stdout);
-        let geometry = line
-            .lines()
-            .nth(c.monitor as usize + 1)
-            .and_then(|s| s.split_whitespace().nth(2))
-            .context("Select a connected X11 monitor")?;
-        let mut parts = geometry.split('+');
-        let size = parts
-            .next()
-            .unwrap()
-            .split('x')
-            .map(|n| n.split('/').next().unwrap())
-            .collect::<Vec<_>>()
-            .join("x");
-        let display = format!(
-            "{}+{},{}",
-            env::var("DISPLAY")?,
-            parts.next().context("Unsupported monitor offset")?,
-            parts.next().context("Unsupported monitor offset")?
-        );
+        let (w, h, x, y) = geometry(c.monitor)?;
+        let size = format!("{w}x{h}");
+        let display = format!("{}+{x},{y}", env::var("DISPLAY")?);
         cmd.args([
             "-f",
             "x11grab",
@@ -127,7 +147,7 @@ fn encoded(dir: &Path, c: &Settings, stop: &AtomicBool) -> Result<()> {
     if c.encoder == "libx264" {
         cmd.args(["-preset", "ultrafast", "-threads", "3"]);
     }
-    if !(cfg!(windows) && c.encoder == "h264_nvenc") {
+    if !(cfg!(windows) && c.encoder == "h264_nvenc" && c.window.is_empty()) {
         cmd.args(["-vf", &format!("scale={}:-2,format=yuv420p", c.width)]);
     }
     cmd.args([
@@ -202,8 +222,19 @@ struct Run {
 impl Run {
     fn begin(app: &App, game: String) -> Result<Self> {
         let dir = Path::new("buffer").join(id());
+        let mut config = app.config();
+        config.profile(&game)?;
+        config.validate()?;
+        ensure!(
+            config.window.is_empty() || config.encoder != "lean",
+            "Select Auto or H.264 for window capture"
+        );
+        config.resolve();
+        ensure!(
+            fs2::available_space("buffer")? >= config.reserve_mb * 1048576,
+            "Low disk space"
+        );
         fs::create_dir(&dir)?;
-        let config = app.config();
         let stop = Arc::new(AtomicBool::new(false));
         let start = Instant::now();
         #[cfg(windows)]
@@ -226,9 +257,8 @@ impl Run {
         let worker = {
             let (dir, c, stop) = (dir.clone(), config.clone(), stop.clone());
             thread::spawn(move || {
-                #[cfg(windows)]
                 if c.encoder == "lean" {
-                    return native::video(&dir, &c, &stop, start);
+                    return lean::video(&dir, &c, &stop, start);
                 }
                 encoded(&dir, &c, &stop)
             })
@@ -238,7 +268,7 @@ impl Run {
         s.recording = true;
         s.seconds = 0;
         s.bookmarks.clear();
-        s.message = "Recording".into();
+        s.message = format!("Recording · {} · {} fps", config.encoder, config.fps);
         Ok(Self {
             dir,
             config,
@@ -258,6 +288,7 @@ impl Run {
         if self.config.session {
             self.marks.push(json!({"time":t,"name":name}));
             app.status.lock().unwrap().bookmarks = self.marks.clone();
+            controls::notify(app, "Bookmark added");
             app.say(format!("Bookmarked {name}"));
         } else if self.pending.len() < 32 {
             let edge = t.ceil() as u64;
@@ -270,6 +301,48 @@ impl Run {
                 .push((edge.saturating_sub(before), edge + after, name, auto));
             app.say("Saving replay…");
         }
+    }
+    fn screenshot(&self, app: &App) -> Result<()> {
+        ensure!(self.end > 0, "Wait for the first complete second");
+        let src = self
+            .dir
+            .join(format!("{}.{}", self.end - 1, extension(&self.config)));
+        let temp = Path::new("jobs").join(format!("{}.{}", id(), extension(&self.config)));
+        if fs::hard_link(&src, &temp).is_err() {
+            fs::copy(src, &temp)?;
+        }
+        let game = self.game.clone();
+        let fps = self.config.fps;
+        app.job(move |app| {
+            let _guard = app.render.lock().unwrap();
+            let mut clip = media::Clip::new("Screenshot".into(), game, false, vec![]);
+            clip.kind = "sticker".into();
+            let result = command("ffmpeg")
+                .args(["-nostdin", "-loglevel", "error", "-i"])
+                .arg(&temp)
+                .args([
+                    "-vf",
+                    &format!("select=eq(n\\,{})", fps - 1),
+                    "-frames:v",
+                    "1",
+                    "-c:v",
+                    "png",
+                    "-f",
+                    "image2",
+                    "-update",
+                    "1",
+                ])
+                .arg(clip.path())
+                .status();
+            let _ = fs::remove_file(temp);
+            ensure!(
+                result?.success() && clip.path().exists(),
+                "Screenshot failed"
+            );
+            drop(_guard);
+            media::publish(app, clip)
+        });
+        Ok(())
     }
     fn snapshot(&self, app: &App, from: u64, to: u64, title: String, auto: bool) -> Result<()> {
         let from = from.max(self.first);
@@ -378,13 +451,15 @@ impl Run {
     }
 }
 pub fn engine(app: App, rx: Receiver<Action>) {
-    let mut hotkey = crate::hotkey::F8::new();
+    let mut hotkey = crate::hotkey::Shortcut::new(app.config().hotkey);
     app.status.lock().unwrap().hotkey = hotkey.is_some();
     let mut run: Option<Run> = None;
     let mut paused = false;
     let mut last_check = Instant::now() - Duration::from_secs(10);
     loop {
-        let mut action = rx.recv_timeout(Duration::from_millis(100)).ok();
+        let mut action = rx
+            .recv_timeout(Duration::from_millis(if cfg!(windows) { 100 } else { 32 }))
+            .ok();
         if action.is_none() && hotkey.as_mut().is_some_and(|k| k.pressed()) {
             action = Some(Action::Event("Replay".into(), 0, 0, false));
         }
@@ -400,7 +475,18 @@ pub fn engine(app: App, rx: Receiver<Action>) {
                 paused = true;
                 stop = true;
             }
+            Some(Action::Screenshot) => {
+                if let Some(r) = &run {
+                    if let Err(e) = r.screenshot(&app) {
+                        app.say(e);
+                    }
+                } else {
+                    app.say("Start recording first")
+                }
+            }
             Some(Action::Refresh) => {
+                hotkey = crate::hotkey::Shortcut::new(app.config().hotkey);
+                app.status.lock().unwrap().hotkey = hotkey.is_some();
                 paused = false;
                 last_check = Instant::now() - Duration::from_secs(10);
             }
@@ -413,8 +499,11 @@ pub fn engine(app: App, rx: Receiver<Action>) {
             }
             _ => {}
         }
-        if !paused && !quit && last_check.elapsed() >= Duration::from_secs(2) {
+        let check = last_check.elapsed() >= Duration::from_secs(2);
+        if check {
             last_check = Instant::now();
+        }
+        if !paused && !quit && check {
             let c = app.config();
             if c.mode == "games" {
                 let game = detect(&c);
@@ -438,8 +527,8 @@ pub fn engine(app: App, rx: Receiver<Action>) {
                 stop = true;
                 paused = true;
             }
-            if last_check.elapsed().as_millis() < 110
-                && fs2::available_space(&r.dir).unwrap_or(u64::MAX) < 512 * 1024 * 1024
+            if (check || paused)
+                && fs2::available_space(&r.dir).unwrap_or(u64::MAX) < r.config.reserve_mb * 1048576
             {
                 stop = true;
                 paused = true;
@@ -448,6 +537,7 @@ pub fn engine(app: App, rx: Receiver<Action>) {
         }
         if stop && let Some(r) = run.take() {
             if let Err(e) = r.finish(&app) {
+                controls::notify(&app, "Recording stopped unexpectedly");
                 app.say(format!("{e:#}"))
             }
             app.status.lock().unwrap().recording = false;
@@ -456,7 +546,9 @@ pub fn engine(app: App, rx: Receiver<Action>) {
             app.quit.store(true, Ordering::Release);
             break;
         }
-        if let Some(game) = start {
+        if let Some(game) = start
+            && !paused
+        {
             app.status.lock().unwrap().warnings.clear();
             match Run::begin(&app, game) {
                 Ok(r) => run = Some(r),

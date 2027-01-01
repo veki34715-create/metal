@@ -28,6 +28,7 @@
       aside {
         position: fixed;
         inset: 0 auto 0 0;
+        overflow-y: auto;
         width: 220px;
         padding: 27px 18px;
         background: #151619;
@@ -468,6 +469,14 @@
       <div class="spacer"></div>
       <div id="log"></div>
       <button class="nav" onclick="api('folder')">Open folder ↗</button>
+      <button class="nav" onclick="api('updates')">Check for updates</button>
+      <a
+        id="version"
+        href="https://github.com/veki34715-create/metal/releases/latest"
+        rel="noreferrer"
+        target="_blank"
+        >Check releases ↗</a
+      >
       <button class="nav" onclick="quit()">Quit Metal</button>
     </aside>
     <main>
@@ -475,6 +484,13 @@
         <div id="status">Connecting</div>
         <small id="live"></small>
         <div class="spacer"></div>
+        <button
+          id="shot"
+          onclick="api('screenshot')"
+          title="Save the last completed second’s final frame"
+        >
+          Screenshot
+        </button>
         <button id="voice" onclick="speech()">Voice off</button>
         <button id="switch" onclick="toggle()">Start recording</button>
         <button id="clip" class="primary" onclick="api('clip')">
@@ -485,6 +501,10 @@
         <div class="row">
           <h1>Library</h1>
           <div class="spacer"></div>
+          <button onclick="document.getElementById('medal').click()">
+            Import Medal folder
+          </button>
+          <input type="file" id="medal" webkitdirectory multiple hidden />
           <button onclick="$('#files').click()">＋ Import media</button
           ><input
             id="files"
@@ -523,6 +543,33 @@
             <h2>Recording</h2>
             <div class="grid">
               <label
+                >Replay key · F1 to F12<input
+                  type="number"
+                  name="hotkey"
+                  min="1"
+                  max="12"
+                  required
+              /></label>
+              <label
+                >Keep free on disk (MB)<input
+                  name="reserve_mb"
+                  type="number"
+                  min="512"
+                  max="1000000"
+                  required
+              /></label>
+            </div>
+            <label class="check"
+              ><input type="checkbox" name="alerts" />Sound and desktop
+              notifications</label
+            >
+            <label class="check"
+              ><input type="checkbox" name="login" />Start Metal in the
+              background at sign-in</label
+            >
+            <p class="muted" id="space"></p>
+            <div class="grid">
+              <label
                 >Start recording<select name="mode">
                   <option value="manual">Manually</option>
                   <option value="games">When a game opens</option>
@@ -555,16 +602,41 @@
               >Game process names, separated by commas<input name="games"
             /></label>
             <p class="muted">
-              Game detection records the selected display, including other
-              windows. Full sessions keep all segments on disk until export.
+              By default Metal records everything on the selected monitor,
+              including other windows. Full sessions keep all segments on disk
+              until export.
             </p>
           </div>
           <div class="panel">
+            <label id="windowLabel"
+              >Windows window capture · exact title<input
+                name="window"
+                placeholder="Leave empty to record the monitor"
+            /></label>
+            <p class="muted" id="windowHelp">
+              Choose Auto for window capture. Test before playing. Protected
+              games may produce black frames.
+            </p>
             <h2>Video and audio</h2>
+            <div class="row" id="presets"></div>
+            <label
+              >Game profiles · one process = preset per line<textarea
+                name="profiles"
+                placeholder="cs2 = Competitive&#10;rocketleague = Balanced"
+                style="
+                  padding: 12px;
+                  background: #17191e;
+                  color: inherit;
+                  border: 1px solid #444;
+                  border-radius: 8px;
+                "
+              ></textarea>
+            </label>
             <div class="grid">
               <label
                 >Encoder<select name="encoder">
-                  <option value="lean">Lean • Windows MJPEG</option>
+                  <option value="lean">Lean • Rust MJPEG</option>
+                  <option value="auto">Auto • test hardware first</option>
                   <option value="h264_nvenc">NVIDIA NVENC</option>
                   <option value="h264_amf">AMD AMF</option>
                   <option value="h264_qsv">Intel Quick Sync</option>
@@ -590,9 +662,9 @@
               /></label>
             </div>
             <p class="muted">
-              Lean uses more disk space to keep RAM low. Windows NVENC records
-              at native display resolution. Hardware modes require compatible
-              drivers and FFmpeg.
+              Lean uses disk to keep RAM low. On Linux and macOS, use Auto to
+              include audio. Windows NVENC records at native display resolution.
+              Hardware modes require compatible drivers and FFmpeg.
             </p>
             <label>48 kHz audio tracks<input name="audio" /></label>
             <p class="muted" id="audioHelp"></p>
@@ -606,6 +678,13 @@
             </p>
             <button type="button" onclick="gsi()">
               Download CS2 integration
+            </button>
+            <p class="muted">
+              Dota 2 · Put the file in game/dota/cfg/gamestate_integration and
+              launch with -gamestateintegration. Keep it private.
+            </p>
+            <button type="button" onclick="gsi('dota2')">
+              Download Dota 2 integration
             </button>
             <button type="button" onclick="copy(token)">
               Copy local API token
@@ -621,6 +700,18 @@
         <h1>Cloud</h1>
         <form onsubmit="settings(event)">
           <div class="panel">
+            <h2>Send directly to Discord</h2>
+            <label
+              >Discord channel webhook<input
+                type="password"
+                name="webhook"
+                autocomplete="off"
+                placeholder="https://discord.com/api/webhooks/…"
+            /></label>
+            <p class="muted">
+              Optional. Keep this URL private. Each send requires confirmation
+              and is subject to Discord file limits.
+            </p>
             <h2>Connect your Metal server</h2>
             <p class="muted">
               Use your own server to sync clips and create viewing links. Anyone

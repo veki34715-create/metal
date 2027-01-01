@@ -150,7 +150,7 @@ fn finish(mut cmd: Command, mut clip: Clip) -> Result<Clip> {
     Ok(clip)
 }
 fn codec(cmd: &mut Command, encoder: &str) {
-    if encoder == "lean" || encoder == "libx264" {
+    if encoder == "auto" || encoder == "lean" || encoder == "libx264" {
         cmd.args([
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-threads", "3",
         ]);
@@ -241,6 +241,14 @@ pub fn thumbnail(clip: &Clip) {
 pub fn publish(app: &App, clip: Clip) -> Result<String> {
     thumbnail(&clip);
     clip.store()?;
+    controls::notify(
+        app,
+        if clip.kind == "video" {
+            "Clip saved"
+        } else {
+            "Media saved"
+        },
+    );
     if app.config().auto_upload && clip.kind == "video" {
         cloud::upload(app, &clip.id, 0, false)?;
     }
@@ -483,4 +491,38 @@ pub fn edit(app: &App, mut edit: Edit) -> Result<String> {
     }
     drop(guard);
     publish(app, result?)
+}
+
+// Medal migration is local only, even when automatic uploads are enabled.
+pub fn migrate(app: &App, tmp: &Path, name: String, modified: u64) -> Result<String> {
+    let _guard = app.render.lock().unwrap();
+    let len = tmp.metadata()?.len();
+    for entry in fs::read_dir("library")?.flatten() {
+        if entry.path().extension().is_some_and(|e| e == "mp4") && entry.metadata()?.len() == len {
+            let mut a = File::open(tmp)?;
+            let mut b = File::open(entry.path())?;
+            let mut left = [0; 16384];
+            let mut right = [0; 16384];
+            loop {
+                let n = a.read(&mut left)?;
+                if n == 0 {
+                    return Ok("Duplicate skipped".into());
+                }
+                b.read_exact(&mut right[..n])?;
+                if left[..n] != right[..n] {
+                    break;
+                }
+            }
+        }
+    }
+    let mut clip = Clip::new(name, "Medal".into(), false, vec![]);
+    inspect(&mut clip, tmp)?;
+    ensure!(clip.kind == "video", "Choose a Medal video");
+    if modified > 0 && modified <= now() {
+        clip.created = modified;
+    }
+    fs::rename(tmp, clip.path())?;
+    thumbnail(&clip);
+    clip.store()?;
+    Ok("Imported from Medal".into())
 }

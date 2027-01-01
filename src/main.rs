@@ -17,7 +17,9 @@ use std::{
 };
 mod capture;
 mod cloud;
+mod controls;
 mod hotkey;
+mod lean;
 mod media;
 #[cfg(windows)]
 mod native;
@@ -40,16 +42,40 @@ struct Settings {
     cloud: String,
     key: String,
     auto_upload: bool,
+    hotkey: u8,
+    alerts: bool,
+    profiles: String,
+    webhook: String,
+    login: bool,
+    reserve_mb: u64,
+    window: String,
 }
 impl Default for Settings {
     fn default() -> Self {
-        Self{ mode:"manual".into(),seconds:30,session:false,games:"cs2,valorant-win64-shipping,rocketleague,fortniteclient-win64-shipping,r5apex,overwatch,gta5,league of legends,dota2,rustclient,robloxplayerbeta,minecraft.windows".into(),
- monitor:0,fps:24,width:854,encoder:if cfg!(windows){"lean"}else if cfg!(target_os="macos"){"h264_videotoolbox"}else{"libx264"}.into(),
+        Self{hotkey:8,alerts:true,profiles:String::new(),webhook:String::new(),login:false,reserve_mb:512,window:String::new(), mode:"manual".into(),seconds:30,session:false,games:"cs2,valorant-win64-shipping,rocketleague,fortniteclient-win64-shipping,r5apex,overwatch,gta5,gta5_enhanced,league of legends,dota2,eldenring,deadlock,helldivers2,marvel-win64-shipping,bf2042,tslgame,cyberpunk2077,rustclient,robloxplayerbeta,minecraft.windows".into(),
+ monitor:0,fps:24,width:854,encoder:"lean".into(),
  audio:if cfg!(windows){"system"}else{""}.into(),cloud:String::new(),key:String::new(),auto_upload:false}
     }
 }
 impl Settings {
     fn validate(&self) -> Result<()> {
+        ensure!((1..=12).contains(&self.hotkey), "Choose F1 through F12");
+        ensure!(
+            (512..=1000000).contains(&self.reserve_mb),
+            "Reserve 512 to 1,000,000 MB"
+        );
+        self.clone().profile("")?;
+        ensure!(
+            self.webhook.is_empty()
+                || self
+                    .webhook
+                    .starts_with("https://discord.com/api/webhooks/"),
+            "Invalid Discord webhook"
+        );
+        ensure!(
+            self.window.is_empty() || cfg!(windows),
+            "Window capture requires Windows"
+        );
         ensure!(
             (15..=1200).contains(&self.seconds)
                 && (10..=120).contains(&self.fps)
@@ -60,13 +86,17 @@ impl Settings {
         ensure!(
             matches!(
                 self.encoder.as_str(),
-                "libx264" | "h264_nvenc" | "h264_amf" | "h264_qsv" | "h264_videotoolbox"
-            ) || cfg!(windows) && self.encoder == "lean",
+                "auto" | "libx264" | "h264_nvenc" | "h264_amf" | "h264_qsv" | "h264_videotoolbox"
+            ) || self.encoder == "lean",
             "Unavailable encoder"
         );
         ensure!(
             matches!(self.mode.as_str(), "manual" | "games" | "desktop"),
             "Invalid mode"
+        );
+        ensure!(
+            cfg!(windows) || self.encoder != "lean" || self.tracks().is_empty(),
+            "Use Auto or a video encoder for audio on Linux and macOS"
         );
         ensure!(self.tracks().len() <= 8, "Choose at most 8 audio tracks");
         ensure!(
@@ -98,7 +128,41 @@ fn now() -> u64 {
         .as_secs()
 }
 fn command(name: &str) -> Command {
-    let mut c = Command::new(name);
+    let mut c = Command::new(if matches!(name, "ffmpeg" | "ffprobe") {
+        env::current_exe()
+            .ok()
+            .and_then(|p| {
+                p.parent()
+                    .map(|d| d.join(format!("{name}{}", env::consts::EXE_SUFFIX)))
+            })
+            .filter(|p| p.is_file())
+            .or_else(|| {
+                if cfg!(target_os = "macos") {
+                    ["/opt/homebrew/bin", "/usr/local/bin"]
+                        .iter()
+                        .map(|d| Path::new(d).join(name))
+                        .find(|p| p.is_file())
+                } else {
+                    None
+                }
+            })
+            .or_else(|| {
+                if cfg!(windows) {
+                    env::var_os("LOCALAPPDATA")
+                        .map(|d| {
+                            PathBuf::from(d)
+                                .join("Microsoft/WinGet/Links")
+                                .join(format!("{name}.exe"))
+                        })
+                        .filter(|p| p.is_file())
+                } else {
+                    None
+                }
+            })
+            .unwrap_or_else(|| PathBuf::from(name))
+    } else {
+        PathBuf::from(name)
+    });
     c.env_remove("METAL_SECRET");
     #[cfg(windows)]
     {
@@ -147,6 +211,7 @@ struct App {
     settings: Arc<Mutex<Settings>>,
     status: Arc<Mutex<Status>>,
     token: String,
+    integration_token: String,
     quit: Arc<AtomicBool>,
     tx: std::sync::mpsc::Sender<capture::Action>,
     render: Arc<Mutex<()>>,
@@ -163,7 +228,10 @@ impl App {
         let app = self.clone();
         self.status.lock().unwrap().jobs += 1;
         thread::spawn(move || {
-            let result = task(&app).unwrap_or_else(|e| format!("{e:#}"));
+            let result = task(&app).unwrap_or_else(|e| {
+                controls::notify(&app, "Operation failed. Open Metal for details.");
+                format!("{e:#}")
+            });
             let mut s = app.status.lock().unwrap();
             s.jobs -= 1;
             s.message = result;
@@ -171,6 +239,8 @@ impl App {
     }
 }
 fn run() -> Result<()> {
+    #[cfg(target_os = "linux")]
+    lean::init();
     let arg = env::args().nth(1).unwrap_or_default();
     let dir = env::var_os("METAL_HOME")
         .map(PathBuf::from)
@@ -217,7 +287,10 @@ fn run() -> Result<()> {
         .open("instance.lock")?;
     if fs2::FileExt::try_lock_exclusive(&lock).is_err() {
         let token = fs::read_to_string("token")?;
-        if matches!(arg.as_str(), "clip" | "stop" | "start" | "quit") {
+        if matches!(
+            arg.as_str(),
+            "clip" | "screenshot" | "stop" | "start" | "quit"
+        ) {
             ureq::post(format!("{base}/api"))
                 .header("X-Metal", &token)
                 .send(serde_json::to_vec(&json!({"cmd":arg}))?)?;
@@ -242,11 +315,20 @@ fn run() -> Result<()> {
         t
     };
     ensure!(token.len() == 32, "Invalid token file");
+    let integration_token = if Path::new("game-token").exists() {
+        fs::read_to_string("game-token")?
+    } else {
+        let t = id();
+        fs::write("game-token", &t)?;
+        t
+    };
+    ensure!(media::valid(&integration_token), "Invalid game token");
     let (tx, rx) = std::sync::mpsc::channel();
     let app = App {
         settings: Arc::new(Mutex::new(settings)),
         status: Default::default(),
         token: token.clone(),
+        integration_token,
         tx,
         quit: Default::default(),
         render: Default::default(),

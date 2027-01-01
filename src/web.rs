@@ -126,9 +126,25 @@ fn route(req: &mut Request, app: &App, base: &str) -> Result<ResponseBox> {
     if url == "/logo.svg" {
         return Ok(text(include_str!("../metal.svg"), "image/svg+xml"));
     }
+    if url == "/dota2" && req.method() == &Method::Post {
+        let v = body(req)?;
+        ensure!(v["auth"]["token"] == app.integration_token, "Unauthorized");
+        for (field, title) in [("kills", "Kill"), ("assists", "Assist")] {
+            if let (Some(prev), Some(current)) = (
+                v["previously"]["player"][field].as_u64(),
+                v["player"][field].as_u64(),
+            ) && current > prev
+            {
+                app.tx
+                    .send(Action::Event(format!("Dota 2 · {title}"), 0, 2, true))?;
+                break;
+            }
+        }
+        return Ok(data(json!({"ok":true})));
+    }
     if url == "/cs2" && req.method() == &Method::Post {
         let v = body(req)?;
-        ensure!(v["auth"]["token"] == app.token, "Unauthorized");
+        ensure!(v["auth"]["token"] == app.integration_token, "Unauthorized");
         let player = &v["player"];
         if player["steamid"] == v["provider"]["steamid"] {
             let kills = player["state"]["round_kills"].as_u64().unwrap_or(0);
@@ -171,6 +187,25 @@ fn route(req: &mut Request, app: &App, base: &str) -> Result<ResponseBox> {
         .and_then(|s| s.strip_prefix('/'))
     {
         let clip = media::get(token)?;
+        if clip.kind == "sticker" {
+            let mut file = File::open(clip.path())?;
+            let mut bytes = [0; 12];
+            file.read_exact(&mut bytes)?;
+            file.rewind()?;
+            let mime = if bytes.starts_with(b"GIF") {
+                "image/gif"
+            } else if bytes.starts_with(b"RIFF") {
+                "image/webp"
+            } else if bytes.starts_with(b"\x89PNG") {
+                "image/png"
+            } else {
+                "image/jpeg"
+            };
+            return Ok(Response::from_file(file)
+                .with_header(h("Content-Type", mime))
+                .with_header(h("X-Content-Type-Options", "nosniff"))
+                .boxed());
+        }
         return video(req, &clip.path());
     }
     ensure!(
@@ -183,6 +218,12 @@ fn route(req: &mut Request, app: &App, base: &str) -> Result<ResponseBox> {
         if let Err(e) = receive(req, &tmp) {
             let _ = fs::remove_file(tmp);
             return Err(e);
+        }
+        if header(req, "X-Medal") == "1" {
+            let modified = header(req, "X-Modified").parse().unwrap_or_default();
+            let result = media::migrate(app, &tmp, name, modified);
+            let _ = fs::remove_file(tmp);
+            return Ok(data(json!({"message":result?})));
         }
         app.job(move |app| {
             let result = media::import(app, tmp.clone(), name);
@@ -200,7 +241,7 @@ fn route(req: &mut Request, app: &App, base: &str) -> Result<ResponseBox> {
             let config = app.config();
             let s = app.status.lock().unwrap();
             return Ok(data(
-                json!({"settings":config,"message":s.message,"recording":s.recording,"seconds":s.seconds,"game":s.game,"jobs":s.jobs,"warnings":s.warnings,"marks":s.bookmarks,"hotkey":s.hotkey,"os":env::consts::OS,"dir":env::current_dir()?.join("library")}),
+                json!({"version":env!("CARGO_PKG_VERSION"),"free_mb":fs2::available_space(".")?/1048576,"presets":controls::PRESETS,"settings":config,"message":s.message,"recording":s.recording,"seconds":s.seconds,"game":s.game,"jobs":s.jobs,"warnings":s.warnings,"marks":s.bookmarks,"hotkey":s.hotkey,"os":env::consts::OS,"dir":env::current_dir()?.join("library")}),
             ));
         }
         "list" => {
@@ -223,12 +264,56 @@ fn route(req: &mut Request, app: &App, base: &str) -> Result<ResponseBox> {
                 "Stop capture before changing settings"
             );
             let mut config = app.settings.lock().unwrap();
+            if config.login != c.login {
+                controls::login(c.login)?;
+            }
             save("settings.json", &c)?;
             *config = c;
             drop(config);
             app.tx.send(Action::Refresh)?;
             app.say("Settings saved");
         }
+        "integration" => {
+            let (game, fields) = match v["game"].as_str() {
+                Some("cs2") => ("cs2", "provider player_id player_state round"),
+                Some("dota2") => ("dota2", "provider player map"),
+                _ => bail!("Unknown game"),
+            };
+            let data_fields = fields
+                .split_whitespace()
+                .map(|field| format!(r#""{field}" "1""#))
+                .collect::<Vec<_>>()
+                .join(" ");
+            return Ok(data(json!({"config":format!(r#""Metal"
+{{
+ "uri" "{base}/{game}"
+ "timeout" "5.0"
+ "buffer" "0.1"
+ "throttle" "0.1"
+ "heartbeat" "15.0"
+ "auth" {{ "token" "{}" }}
+ "data" {{ {data_fields} }}
+}}"#,app.integration_token)})));
+        }
+        "updates" => app.job(|_| {
+            let mut response =
+                ureq::get("https://api.github.com/repos/veki34715-create/metal/releases/latest")
+                    .header("User-Agent", "metal-replay")
+                    .call()?;
+            let release: Value = serde_json::from_reader(response.body_mut().as_reader())?;
+            let tag = release["tag_name"]
+                .as_str()
+                .context("No release available")?;
+            Ok(
+                if tag.trim_start_matches('v') == env!("CARGO_PKG_VERSION") {
+                    "Up to date".into()
+                } else {
+                    format!("Latest release: {tag} · Open Releases to download")
+                },
+            )
+        }),
+        "discord" => app.job(move |app| controls::discord(app, &key)),
+        "screenshot" => app.tx.send(Action::Screenshot)?,
         "start" => app.tx.send(Action::Start)?,
         "stop" => app.tx.send(Action::Stop)?,
         "quit" => app.tx.send(Action::Quit)?,

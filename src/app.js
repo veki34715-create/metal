@@ -116,7 +116,21 @@ function init(s) {
     if (el.type === "checkbox") el.checked = s.settings[el.name];
     else el.value = s.settings[el.name];
   }
-  if (s.os !== "windows") $('option[value="lean"]').disabled = true;
+  $("#version").textContent = "Metal " + s.version + " · Releases ↗";
+  $("#windowLabel").hidden = $("#windowHelp").hidden = s.os !== "windows";
+  $("#presets").replaceChildren(
+    ...s.presets.map(([name, width, fps, encoder]) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = name;
+      button.title = width + " px · " + fps + " fps";
+      button.onclick = () => {
+        for (const [key, value] of Object.entries({ width, fps, encoder }))
+          $('[name="' + key + '"]').value = value;
+      };
+      return button;
+    }),
+  );
   $("#audioHelp").textContent =
     s.os === "windows"
       ? "Use system for desktop sound or separate apps with game, Discord.exe, Spotify.exe, mic. Start apps before recording. Leave blank for silent video."
@@ -124,11 +138,13 @@ function init(s) {
         ? "Enter AVFoundation audio device indices, separated by commas. Use virtual devices for separate apps."
         : "Enter PulseAudio sources, separated by commas. Use separate sink monitors for each app.";
   $("#keyHelp").textContent = s.hotkey
-    ? "F8 saves a replay or adds a session bookmark, even with this page closed."
-    : "Bind your system shortcut F8 to metal clip for background capture.";
+    ? "F" +
+      s.settings.hotkey +
+      " saves a replay or adds a session bookmark, even with this page closed."
+    : "Bind your system shortcut to metal clip for background capture.";
   $("#emptyText").textContent =
     "Start recording and " +
-    (s.hotkey ? "press F8" : "choose Save replay") +
+    (s.hotkey ? "press F" + s.settings.hotkey : "choose Save replay") +
     " to keep your last " +
     s.settings.seconds +
     " seconds. Or import a clip to start editing.";
@@ -139,7 +155,7 @@ async function poll() {
   if (closed) return;
   try {
     const s = await api("state");
-    if (!state) init(s);
+    if (!state || state.hotkey !== s.hotkey) init(s);
     const changed =
       !state || s.message !== state.message || s.jobs !== state.jobs;
     if (state && s.message !== state.message && s.message) toast(s.message);
@@ -151,10 +167,14 @@ async function poll() {
     $("#switch").textContent = s.recording
       ? "Stop recording"
       : "Start recording";
+    $("#space").textContent =
+      (s.free_mb / 1024).toFixed(1) +
+      " GB available · Recording stops at your reserve.";
+    $("#shot").disabled = !s.recording || !s.seconds;
     $("#clip").disabled = !s.recording;
     $("#clip").innerHTML =
       (s.settings.session ? "Bookmark" : "Save replay") +
-      (s.hotkey ? " &nbsp;<kbd>F8</kbd>" : "");
+      (s.hotkey ? " &nbsp;<kbd>F" + s.settings.hotkey + "</kbd>" : "");
     $("#live").textContent = s.jobs
       ? s.jobs + " processing"
       : s.settings.session
@@ -202,13 +222,8 @@ async function settings(e) {
   init(state);
   toast("Settings saved");
 }
-function gsi() {
-  const config =
-    '"Metal"\n{\n "uri" "' +
-    location.origin +
-    '/cs2"\n "timeout" "5.0"\n "buffer" "0.1"\n "throttle" "0.1"\n "heartbeat" "15.0"\n "auth" { "token" "' +
-    token +
-    '" }\n "data" { "provider" "1" "player_id" "1" "player_state" "1" "round" "1" }\n}';
+async function gsi(game = "cs2") {
+  const { config } = await api("integration", { game });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([config]));
   a.download = "gamestate_integration_metal.cfg";
@@ -219,20 +234,56 @@ async function copy(s) {
   await navigator.clipboard.writeText(s);
   toast("Copied");
 }
-$("#files").onchange = async (e) => {
-  for (const file of e.target.files) {
+$("#medal").onchange = $("#files").onchange = async (e) => {
+  const migrate = e.target.id === "medal";
+  const files = Array.from(e.target.files).filter(
+    (f) => !migrate || /\.mp4$/i.test(f.name),
+  );
+  e.target.value = "";
+  if (
+    migrate &&
+    (!files.length ||
+      !confirm(
+        "Copy " +
+          files.length +
+          " MP4 files to Metal? Originals stay in place. No cloud uploads.",
+      ))
+  )
+    return;
+  let added = 0,
+    failed = 0;
+  for (const file of files) {
     const name = Array.from(new TextEncoder().encode(file.name), (b) =>
       b.toString(16).padStart(2, "0"),
     ).join("");
     toast("Importing " + file.name);
     const r = await fetch("/import", {
       method: "POST",
-      headers: { "X-Metal": token, "X-Name": name },
+      headers: {
+        "X-Metal": token,
+        "X-Name": name,
+        "X-Medal": migrate ? "1" : "0",
+        "X-Modified": String(Math.floor(file.lastModified / 1000)),
+      },
       body: file,
     });
-    if (!r.ok) throw Error((await r.json()).error);
+    if (!migrate && !r.ok) throw Error((await r.json()).error);
+    if (migrate) {
+      if (!r.ok) failed++;
+      else if ((await r.json()).message === "Imported from Medal") added++;
+    }
   }
-  e.target.value = "";
+  if (migrate) {
+    await refresh();
+    toast(
+      added +
+        " imported · " +
+        (files.length - added - failed) +
+        " duplicates · " +
+        failed +
+        " failed",
+    );
+  }
 };
 const find = (id) => items.find((c) => c.id === id);
 const dialog = $("#detail");
@@ -242,7 +293,11 @@ function detail(id) {
   const preview =
     c.local && c.kind !== "sticker"
       ? '<video src="' + media(id) + '" controls></video>'
-      : "";
+      : c.local
+        ? '<img style="max-width:100%" alt="Image preview" src="' +
+          media(id) +
+          '">'
+        : "";
   dialog.innerHTML =
     '<div class="row"><h2 class="spacer">' +
     esc(c.name) +
@@ -257,6 +312,27 @@ function detail(id) {
     (c.local ? "Free local space" : "Download") +
     "</button></div>" +
     '<div class="row" id="share"><select id="expiry" style="width:auto"><option value="14">14-day link</option><option value="0">Permanent link</option></select><label class="check"><input id="public" type="checkbox">Post to profile</label><button id="upload">Upload &amp; share</button></div><div id="link" class="row"></div>';
+  if (c.local) {
+    const download = document.createElement("a");
+    download.textContent = "Save file";
+    download.href = media(id);
+    download.download =
+      c.kind === "sticker"
+        ? c.name + (c.name === "Screenshot" ? ".png" : "")
+        : c.name + ".mp4";
+    $("#link").append(download);
+    if (c.kind === "video" && state.settings.webhook) {
+      const send = document.createElement("button");
+      send.textContent = "Send to Discord";
+      send.onclick = async () => {
+        if (confirm("Send this video to the configured Discord channel?")) {
+          await api("discord", { id });
+          dialog.close();
+        }
+      };
+      $("#link").append(send);
+    }
+  }
   $("#close").onclick = () => dialog.close();
   $("#add").hidden = !c.local;
   $("#add").onclick = () => {

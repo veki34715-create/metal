@@ -50,8 +50,11 @@ pub fn budget() -> bool {
         ) != 0
     }
 }
-pub fn register() -> bool {
-    unsafe { RegisterHotKey(null_mut(), 1, MOD_NOREPEAT, VK_F8.into()) != 0 }
+pub fn register(key: u8) -> bool {
+    unsafe {
+        UnregisterHotKey(null_mut(), 1);
+        RegisterHotKey(null_mut(), 1, MOD_NOREPEAT, VK_F1 as u32 + key as u32 - 1) != 0
+    }
 }
 pub fn pressed() -> bool {
     unsafe {
@@ -77,7 +80,11 @@ pub fn screens() -> Vec<RECT> {
     screens.sort_by_key(|r| (r.left != 0 || r.top != 0, r.left, r.top));
     screens
 }
-struct Surface {
+pub struct Surface {
+    r: RECT,
+    w: i32,
+    h: i32,
+    info: BITMAPINFO,
     screen: HDC,
     dc: HDC,
     image: HBITMAP,
@@ -93,97 +100,86 @@ impl Drop for Surface {
         }
     }
 }
-pub fn video(dir: &Path, c: &Settings, stop: &AtomicBool, start: Instant) -> Result<()> {
-    let r = *screens()
-        .get(c.monitor as usize)
-        .context("Monitor unavailable")?;
-    let (sw, sh) = (r.right - r.left, r.bottom - r.top);
-    let w = c.width as i32;
-    let h = (w * sh / sw) & !1;
-    ensure!(h > 0 && h <= 8192, "Unsupported display shape");
-    let mut pixels = vec![0u8; (w * h * 4) as usize];
-    let mut info: BITMAPINFO = unsafe { std::mem::zeroed() };
-    // Scale in a display-compatible bitmap before reading just the reduced frame.
-    let surface = unsafe {
-        let screen = GetDC(null_mut());
-        let dc = CreateCompatibleDC(screen);
+impl Surface {
+    pub fn new(c: &Settings) -> Result<Self> {
+        let r = *screens()
+            .get(c.monitor as usize)
+            .context("Monitor unavailable")?;
+        let (sw, sh) = (r.right - r.left, r.bottom - r.top);
+        let w = c.width as i32;
+        let h = (w * sh / sw) & !1;
+        ensure!(h > 0 && h <= 8192, "Unsupported display shape");
 
-        info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
-        info.bmiHeader.biWidth = w;
-        info.bmiHeader.biHeight = -h;
-        info.bmiHeader.biPlanes = 1;
-        info.bmiHeader.biBitCount = 32;
-        let image = CreateCompatibleBitmap(screen, w, h);
-        let previous = SelectObject(dc, image);
-        SetStretchBltMode(dc, COLORONCOLOR);
-        Surface {
-            screen,
-            dc,
-            image,
-            previous,
-        }
-    };
-    ensure!(
-        !surface.image.is_null() && !surface.dc.is_null(),
-        "Cannot allocate display surface"
-    );
-    let mut jpeg = Vec::with_capacity((w * h / 4) as usize);
-    let mut i = 0u64;
-    let fps = c.fps as u64;
-    while !stop.load(Ordering::Acquire) {
-        let mut file =
-            std::io::BufWriter::new(File::create(dir.join(format!("{}.mjpg", i / fps)))?);
-        for _ in 0..fps {
-            let due = Duration::from_secs_f64(i as f64 / fps as f64);
-            thread::sleep(due.saturating_sub(start.elapsed()));
-            if jpeg.is_empty() || start.elapsed() < due + Duration::from_secs_f64(1. / fps as f64) {
-                unsafe {
-                    ensure!(
-                        StretchBlt(
-                            surface.dc,
-                            0,
-                            0,
-                            w,
-                            h,
-                            surface.screen,
-                            r.left,
-                            r.top,
-                            sw,
-                            sh,
-                            SRCCOPY
-                        ) != 0,
-                        "Display capture interrupted"
-                    );
-                    SelectObject(surface.dc, surface.previous);
-                    let lines = GetDIBits(
-                        surface.dc,
-                        surface.image,
-                        0,
-                        h as u32,
-                        pixels.as_mut_ptr().cast(),
-                        &mut info,
-                        DIB_RGB_COLORS,
-                    );
-                    SelectObject(surface.dc, surface.image);
-                    ensure!(lines == h, "Incomplete screen read");
-                    let frame = &pixels;
-                    jpeg.clear();
-                    jpeg_encoder::Encoder::new(&mut jpeg, 76).encode(
-                        frame,
-                        w as u16,
-                        h as u16,
-                        jpeg_encoder::ColorType::Bgra,
-                    )?;
-                }
+        let mut info: BITMAPINFO = unsafe { std::mem::zeroed() };
+        // Scale in a display-compatible bitmap before reading just the reduced frame.
+        let surface = unsafe {
+            let screen = GetDC(null_mut());
+            let dc = CreateCompatibleDC(screen);
+
+            info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+            info.bmiHeader.biWidth = w;
+            info.bmiHeader.biHeight = -h;
+            info.bmiHeader.biPlanes = 1;
+            info.bmiHeader.biBitCount = 32;
+            let image = CreateCompatibleBitmap(screen, w, h);
+            let previous = SelectObject(dc, image);
+            SetStretchBltMode(dc, COLORONCOLOR);
+            Surface {
+                r,
+                w,
+                h,
+                info,
+                screen,
+                dc,
+                image,
+                previous,
             }
-            file.write_all(&jpeg)?;
-            i += 1;
-        }
-        file.flush()?;
+        };
+        ensure!(
+            !surface.image.is_null() && !surface.dc.is_null(),
+            "Cannot allocate display surface"
+        );
+        Ok(surface)
     }
-    Ok(())
+    pub fn size(&self) -> (usize, usize) {
+        (self.w as usize, self.h as usize)
+    }
+    pub fn read(&mut self, pixels: &mut [u8]) -> Result<()> {
+        let (w, h, r) = (self.w, self.h, self.r);
+        let (sw, sh) = (r.right - r.left, r.bottom - r.top);
+        unsafe {
+            ensure!(
+                StretchBlt(
+                    self.dc,
+                    0,
+                    0,
+                    w,
+                    h,
+                    self.screen,
+                    r.left,
+                    r.top,
+                    sw,
+                    sh,
+                    SRCCOPY
+                ) != 0,
+                "Display capture interrupted"
+            );
+            SelectObject(self.dc, self.previous);
+            let lines = GetDIBits(
+                self.dc,
+                self.image,
+                0,
+                h as u32,
+                pixels.as_mut_ptr().cast(),
+                &mut self.info,
+                DIB_RGB_COLORS,
+            );
+            SelectObject(self.dc, self.image);
+            ensure!(lines == h, "Incomplete screen read");
+        }
+        Ok(())
+    }
 }
-
 pub fn audio(
     dir: &Path,
     index: usize,
