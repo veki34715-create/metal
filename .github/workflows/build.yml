@@ -7,14 +7,34 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        os: [windows-latest, ubuntu-24.04, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - run: rustup update stable --no-self-update
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libx11-dev ffmpeg xvfb xauth x11-xserver-utils
+        run: sudo apt-get update && sudo apt-get install -y libx11-dev ffmpeg xvfb xauth x11-xserver-utils x11-utils libgl1-mesa-dri libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2
       - run: cargo build --release --locked
+      - name: Verify Linux runtime compatibility and native window
+        if: runner.os == 'Linux'
+        run: |
+          required=$(objdump -T target/release/metal | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1)
+          echo "Highest required version is $required"
+          test "$(printf '%s\n' GLIBC_2.39 "$required" | sort -V | tail -1)" = GLIBC_2.39
+          export METAL_HOME="$(mktemp -d)"
+          export LIBGL_ALWAYS_SOFTWARE=1
+          xvfb-run -a bash -eu -c '
+            target/release/metal &
+            window=$!
+            for i in {1..60}; do
+              if xwininfo -root -tree | grep -q "Metal Replay"; then break; fi
+              sleep 0.25
+            done
+            xwininfo -root -tree | grep "Metal Replay"
+            target/release/metal status
+            target/release/metal quit
+            wait "$window"
+          '
       - run: cargo test --locked
       - if: runner.os == 'Linux'
         run: xvfb-run -a cargo test --locked --test smoke -- --ignored
