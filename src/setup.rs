@@ -1,0 +1,102 @@
+// The same executable can install itself. No nested executable payload.
+use super::*;
+
+pub fn dependencies() -> bool {
+    ["ffmpeg", "ffprobe"].iter().all(|tool| {
+        let cmd = command(tool);
+        let path = Path::new(cmd.get_program());
+        if path.is_absolute() {
+            return path.is_file();
+        }
+        env::var_os("PATH").is_some_and(|paths| {
+            env::split_paths(&paths).any(|dir| {
+                dir.is_absolute()
+                    && dir
+                        .join(format!("{tool}{}", env::consts::EXE_SUFFIX))
+                        .is_file()
+            })
+        })
+    })
+}
+
+#[cfg(windows)]
+fn confirm(msg: &str) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+    let text: Vec<u16> = format!("{msg}\0").encode_utf16().collect();
+    unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            text.as_ptr(),
+            windows_sys::w!("Metal Replay Setup"),
+            MB_OKCANCEL | MB_ICONINFORMATION,
+        ) == IDOK
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub fn confirm(msg: &str) -> bool {
+    command("osascript").args(["-e","on run argv","-e","display dialog (item 1 of argv) with title \"Metal Replay\" buttons {\"Cancel\", \"OK\"} default button \"OK\"","-e","end run","--",msg]).status().is_ok_and(|s|s.success())
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+pub fn install() -> Result<()> {
+    let missing = !dependencies();
+    #[cfg(windows)]
+    let destination = {
+        let prompt = if missing {
+            "Install Metal Replay for this user and install FFmpeg Essentials through WinGet? This requires an internet connection and an additional download. Review the FFmpeg package and WinGet terms before continuing."
+        } else {
+            "Install Metal Replay in your Start menu and launch it?"
+        };
+        if !confirm(prompt) {
+            return Ok(());
+        }
+        if missing {
+            ensure!(command("winget.exe").args(["install","--id","Gyan.FFmpeg.Essentials","--exact","--source","winget","--silent","--accept-source-agreements","--accept-package-agreements","--disable-interactivity"]).status().context("Install Windows App Installer or add FFmpeg and FFprobe to PATH, then run Setup again.")?.success() || dependencies(),"Could not install FFmpeg Essentials. Install FFmpeg and FFprobe, then run Setup again.");
+        }
+        PathBuf::from(env::var_os("APPDATA").context("Missing AppData")?)
+            .join("Microsoft/Windows/Start Menu/Programs/Metal Replay/Metal Replay.exe")
+    };
+    #[cfg(target_os = "macos")]
+    let destination = {
+        let prompt = if missing {
+            "Install Metal Replay in your Applications folder and install FFmpeg with Homebrew? This requires an additional download and may take a few minutes."
+        } else {
+            "Install Metal Replay in your Applications folder and launch it?"
+        };
+        if !confirm(prompt) {
+            return Ok(());
+        }
+        if missing {
+            let brew=["/opt/homebrew/bin/brew","/usr/local/bin/brew"].into_iter().find(|p|Path::new(p).is_file()).context("Install Homebrew from brew.sh or install FFmpeg and FFprobe first. Then run Setup again.")?;
+            ensure!(
+                command(brew)
+                    .args(["install", "ffmpeg"])
+                    .status()?
+                    .success()
+                    && dependencies(),
+                "FFmpeg installation failed. Run brew install ffmpeg in Terminal and try again."
+            );
+        }
+        let contents = PathBuf::from(env::var_os("HOME").context("Missing home folder")?)
+            .join("Applications/Metal Replay.app/Contents");
+        fs::create_dir_all(&contents)?;
+        fs::write(
+            contents.join("Info.plist"),
+            include_bytes!("../packaging/Info.plist"),
+        )?;
+        contents.join("MacOS/metal")
+    };
+    let folder = destination
+        .parent()
+        .context("Invalid installation folder")?;
+    fs::create_dir_all(folder)?;
+    let temp = folder.join(id());
+    fs::copy(env::current_exe()?, &temp)?;
+    if let Err(e) = fs::rename(&temp, &destination) {
+        let _ = fs::remove_file(temp);
+        return Err(e).context("Close Metal Replay and retry Setup");
+    }
+    Command::new(destination).spawn()?;
+    Ok(())
+}

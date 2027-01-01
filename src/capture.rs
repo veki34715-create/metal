@@ -222,6 +222,10 @@ struct Run {
 impl Run {
     fn begin(app: &App, game: String) -> Result<Self> {
         let dir = Path::new("buffer").join(id());
+        ensure!(
+            setup::dependencies(),
+            "FFmpeg or FFprobe missing. Run Setup or install both tools and restart Metal."
+        );
         let mut config = app.config();
         config.profile(&game)?;
         config.validate()?;

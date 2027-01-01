@@ -6,13 +6,21 @@ Metal is a free, MIT-licensed gameplay recorder and clip editor. It's an early a
 
 Rust handles recording, hotkeys, audio routing, the replay buffer, editing commands, library management and sharing. A local HTML and JavaScript dashboard runs in your browser. You can close the tab while recording. Metal uses FFmpeg and FFprobe for media processing.
 
+## Install 1.0.0
+
+Download [Metal Setup](https://github.com/veki34715-create/metal/releases/tag/v1.0.0). Setup uses the system package manager for FFmpeg to keep the installer small. The dependency download is separate and can be much larger than Metal. Close running copies before upgrading. These builds do not have a publisher certificate or Apple notarization. Verify the SHA256SUMS file before installing.
+
+- **Windows x64** · Run the MetalSetup EXE. It copies Metal Replay to your user Start menu and offers to install Gyan FFmpeg Essentials via WinGet. If the tools are missing after installation, sign out and back in to refresh PATH.
+- **macOS Apple silicon** · Extract the ZIP and open Metal Setup. It installs Metal Replay in your personal Applications folder. Install [Homebrew](https://brew.sh) first if you need FFmpeg. macOS may block unnotarized apps.
+- **Linux x86-64** · Use Ubuntu 24.04 or a compatible Debian-based distribution with glibc 2.39 or newer. From Downloads run `sudo apt install ./MetalSetup-1.0.0-Linux-x64.deb` and launch Metal Replay in an Xorg session. The terminal command is `metal-replay`.
+
+For a source build, install stable Rust, a recent full FFmpeg with FFprobe, libx264 and drawtext, and X11 development headers on Linux. Run `cargo build --release --locked`. The output is in `target/release`. Run `rustc --edition 2024 packaging/package.rs -o pack`, then `./pack Linux target/release/metal x64` in a clean checkout for Linux packaging. Use Windows or macOS with the corresponding binary and architecture for other targets.
+
 ## Run Metal
 
-Install a recent full build of [FFmpeg](https://ffmpeg.org/download.html) with FFprobe, libx264 and drawtext on your PATH. Download a build from [GitHub Actions](https://github.com/veki34715-create/metal/actions) or install stable Rust and run `cargo build --release --locked`. The executable is in `target/release`. On Linux, install the X11 development headers before building.
-
 1. Launch `metal.exe` on Windows or `./metal` on macOS and Linux. Metal opens a private dashboard on localhost.
-2. In **Capture**, choose your monitor, recording mode, replay duration from 15 to 1,200 seconds, and audio sources. Save settings, then start recording. Capture includes everything visible on that display.
-3. Press **F8** to save a replay. Full session mode makes F8 a bookmark key. Stop recording or exit the detected game to finish a session.
+2. In **Capture**, choose your monitor, recording mode, replay duration from 15 to 1,200 seconds, and audio sources. Save settings, then start recording. Display capture includes everything visible. On Windows, select Auto and enter an exact window title for targeted GDI capture. It may show black frames with protected games. Verify a test clip before playing.
+3. Press **F8** (configurable from F1 through F12) to save a replay. Full session mode makes F8 a bookmark key. Stop recording or exit the detected game to finish a session.
 4. Open a video in **Library** to rename, tag, share or edit it. Add a cut for each segment, set the in and out points, then reorder cuts. Gain 0 mutes a track and 1 keeps its original volume. Add caption, sticker and sound layers in seconds on the output timeline. Export renders all layers and effects to an MP4.
 5. Closing the tab leaves Metal running. On Windows, right-click the tray icon to control capture, save a replay or quit. Launch the executable again to reopen it. Choose **Quit Metal** to stop the background process.
 
@@ -23,20 +31,30 @@ Use `metal background` for a headless launch. An existing instance accepts `meta
 | Platform | Video | Audio |
 | --- | --- | --- |
 | Windows | Lean GDI capture, NVIDIA Desktop Duplication with NVENC, or FFmpeg desktop capture with AMD AMF, Intel Quick Sync or x264 | Native WASAPI device and process loopback |
-| Linux | X11 with xrandr and FFmpeg x11grab. Use an Xorg session | PulseAudio or PipeWire Pulse sources |
-| macOS | AVFoundation screen capture with VideoToolbox or x264. Allow Screen Recording and Input Monitoring for F8 | AVFoundation audio devices |
+| Linux | Rust X11 Lean or FFmpeg x11grab with xrandr. Use an Xorg session | PulseAudio or PipeWire Pulse sources |
+| macOS | CoreGraphics Lean or AVFoundation screen capture with VideoToolbox or x264. Allow Screen Recording and Input Monitoring for F8 | AVFoundation audio devices |
 
-Windows Lean defaults to 854 pixels wide at 24 fps. It writes one-second JPEG segments and 48 kHz PCM audio to disk, then encodes MP4 when you save a clip. The replay window rolls forward at one-second granularity. Lean trades disk writes for lower RAM. Full sessions keep all segments until export. Leave room for both the segments and the output file. Hardware modes require a supported GPU, driver and FFmpeg encoder. Windows NVENC uses the display's native resolution.
+Lean on all platforms defaults to 854 pixels wide at 24 fps. It writes one-second JPEG segments and 48 kHz PCM audio to disk, then encodes MP4 when you save a clip. The replay window rolls forward at one-second granularity. Lean trades disk writes for lower RAM. Full sessions keep all segments until export. Leave room for both the segments and the output file. Hardware modes require a supported GPU, driver and FFmpeg encoder. Windows NVENC uses the display's native resolution.
 
 For Windows audio, choose `system` for a desktop mix or use a list like `game, Discord.exe, Spotify.exe, mic` for independent tracks. Launch each application first. Process capture needs Windows build 20348 or newer. An unavailable source produces a warning and silence. Linux users can list sources with `pactl list short sources`. For macOS, use audio indices from `ffmpeg -f avfoundation -list_devices true -i ""`. Route each application to its own virtual audio device on those platforms.
 
 Game detection matches configured process names every two seconds. Use borderless or windowed mode for games that block desktop capture. For Counter-Strike 2, download the private integration file under Capture and put it in `game/csgo/cfg`. The integration listens for round kills, multi-kills, aces and round wins. Other games can send events using the local API.
 
+## Shortcuts and migration
+
+- Select a preset and save. Auto probes encoders and falls back to software if none passes. Add lines like `cs2 = Competitive` to apply game-specific video presets. The process must be listed under game detection.
+- Lean uses Rust for capture and invokes external FFmpeg on export. It is video-only on Linux and macOS. Choose Auto to record audio there. Screenshots use the last complete second, so they can be about a second behind. Use `metal screenshot` from a system shortcut while recording.
+- Use Import Medal folder to copy local MP4s without re-encoding. Metal preserves file modification dates, skips byte-identical duplicates and never auto-uploads these imports. It cannot retrieve cloud-only clips or social history.
+- Connect a Discord channel webhook under Cloud to send a local clip after confirmation. Keep settings private. Check for updates checks the latest GitHub release on request. Install upgrades manually.
+- Replace older CS2 integration files. Game integrations now use a separate game token. Dota 2 kill and assist events require GSI and the launch flag shown under Capture.
+
 ## Memory and storage
+
+A 35-second Linux Xvfb 1080p test with the default silent Lean preset sampled 3.2 MB at standby and 6.8 MB peak RSS including recorder children before export. Reproduce with `xvfb-run -a -s "-screen 0 1920x1080x24" cargo test --release --locked --test smoke lean_budget -- --ignored --nocapture`. This is a static test screen, not gameplay. Other presets, active displays and platform APIs can use more.
 
 On a Windows 1080p desktop, an early Lean test at the default settings with system audio sampled about 9–11 MB of resident memory during recording. Metal requests a 15,000,000-byte Windows working-set limit. Windows can page out memory to meet this request. Set `METAL_UNCAPPED=1` to disable the limit if the extra page faults hurt frame pacing.
 
-These measurements cover the recorder process. Browser tabs, system cache, GPU buffers, exports and separate FFmpeg capture processes can use substantially more. No cross-platform memory ceiling or comparison against Medal has been established.
+The earlier Windows measurements cover the recorder process. Browser tabs, system cache, GPU buffers, exports and separate FFmpeg capture processes can use substantially more. No cross-platform memory ceiling or comparison against Medal has been established.
 
 Data lives in `%LOCALAPPDATA%\Metal` on Windows and `~/.metal` elsewhere. Set `METAL_HOME` to change it. The library stores local media and JSON metadata. Keep the token and settings files private. Interrupted sessions or failed exports may leave recoverable segments in `buffer` or `jobs`.
 

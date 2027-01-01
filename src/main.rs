@@ -23,6 +23,7 @@ mod lean;
 mod media;
 #[cfg(windows)]
 mod native;
+mod setup;
 #[cfg(windows)]
 mod tray;
 mod web;
@@ -241,6 +242,14 @@ impl App {
 fn run() -> Result<()> {
     #[cfg(target_os = "linux")]
     lean::init();
+    #[cfg(any(windows, target_os = "macos"))]
+    if env::current_exe()?
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .is_some_and(|s| s.starts_with("MetalSetup"))
+    {
+        return setup::install();
+    }
     let arg = env::args().nth(1).unwrap_or_default();
     let dir = env::var_os("METAL_HOME")
         .map(PathBuf::from)
@@ -354,6 +363,8 @@ fn run() -> Result<()> {
 }
 fn main() {
     if let Err(e) = run() {
+        #[cfg(target_os = "macos")]
+        setup::confirm(&format!("{e:#}"));
         eprintln!("{e:#}");
         let _ = fs::write("metal-error.log", format!("{e:#}"));
         #[cfg(windows)]
@@ -367,5 +378,6 @@ fn main() {
                 MB_ICONERROR,
             );
         }
+        std::process::exit(1);
     }
 }
