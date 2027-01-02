@@ -589,9 +589,11 @@ impl eframe::App for Desktop {
         CentralPanel::default()
             .frame(Frame::new().fill(INK).inner_margin(16))
             .show(ctx, |ui| {
-                if self.page == 0 {
-                    self.filters(ui);
-                }
+                let ids = if self.page == 0 {
+                    self.filters(ui)
+                } else {
+                    Vec::new()
+                };
                 if self.page == 5 {
                     let r = ui.max_rect();
                     let mut mesh = Mesh::default();
@@ -617,7 +619,7 @@ impl eframe::App for Desktop {
                     .id_salt(self.page)
                     .auto_shrink([false, false])
                     .show(ui, |ui| match self.page {
-                        0 => self.library(ui),
+                        0 => self.library(ui, &ids),
                         4 | 5 => self.discover(ui),
                         2 => {
                             if let Some(cmd) = self.project.draw(ui, &self.library) {

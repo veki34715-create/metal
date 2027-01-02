@@ -72,6 +72,30 @@ fn row(ui: &mut Ui, glyph: &str, label: &str, count: Option<usize>, active: bool
     }
     resp.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
+fn item_count(n: usize) -> String {
+    format!("{n} {}", if n == 1 { "item" } else { "items" })
+}
+fn filtered(clips: &[Clip], g: &Gallery, search: &str) -> Vec<usize> {
+    let q = search.to_lowercase();
+    let mut ids: Vec<_> = clips
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| {
+            matches(c, g.filter)
+                && (g.game.is_empty() || game(&c.game) == g.game)
+                && (g.tag.is_empty() || c.tags.split(',').any(|t| t.trim() == g.tag))
+                && (q.is_empty()
+                    || format!("{} {} {} {}", c.name, c.game, game(&c.game), c.tags)
+                        .to_lowercase()
+                        .contains(&q))
+        })
+        .map(|(idx, _)| idx)
+        .collect();
+    if g.oldest {
+        ids.reverse();
+    }
+    ids
+}
 impl Desktop {
     fn import(&mut self, folder: bool) {
         self.dialog = FileDialog::new();
@@ -174,7 +198,8 @@ impl Desktop {
                 });
             });
     }
-    pub(super) fn filters(&mut self, ui: &mut Ui) {
+    pub(super) fn filters(&mut self, ui: &mut Ui) -> Vec<usize> {
+        let mut ids = Vec::new();
         ui.horizontal(|ui| {
             ui.spacing_mut().button_padding = vec2(7., 6.);
             if self.gallery.collapsed && icon(ui, i::SIDEBAR, "Expand library", false) {
@@ -257,11 +282,13 @@ impl Desktop {
                 ) {
                     g.oldest = !g.oldest;
                 }
+                ids = filtered(&self.library, g, &self.search);
                 if ui.available_width() > 85. {
-                    hint(ui, format!("{} items", self.library.len()));
+                    hint(ui, item_count(ids.len()));
                 }
             });
         });
+        ids
     }
     fn card(&mut self, ui: &mut Ui, c: &Clip) {
         let w = ui.available_width();
@@ -414,27 +441,7 @@ impl Desktop {
             }
         }
     }
-    pub(super) fn library(&mut self, ui: &mut Ui) {
-        let g = &self.gallery;
-        let q = self.search.to_lowercase();
-        let mut ids: Vec<_> = self
-            .library
-            .iter()
-            .enumerate()
-            .filter(|(_, c)| {
-                matches(c, g.filter)
-                    && (g.game.is_empty() || game(&c.game) == g.game)
-                    && (g.tag.is_empty() || c.tags.split(',').any(|t| t.trim() == g.tag))
-                    && (q.is_empty()
-                        || format!("{} {} {} {}", c.name, c.game, game(&c.game), c.tags)
-                            .to_lowercase()
-                            .contains(&q))
-            })
-            .map(|(idx, _)| idx)
-            .collect();
-        if g.oldest {
-            ids.reverse();
-        }
+    pub(super) fn library(&mut self, ui: &mut Ui, mut ids: &[usize]) {
         if ids.is_empty() {
             if self.library.is_empty() {
                 self.recap(ui);
@@ -449,7 +456,7 @@ impl Desktop {
         let cols = ((ui.available_width() + 16.) / 342.).floor().clamp(2., 6.) as usize;
         ui.spacing_mut().item_spacing = vec2(16., 12.);
         let mut month = String::new();
-        let mut ids = ids.as_slice();
+
         while !ids.is_empty() {
             let d = date(&self.library[ids[0]]);
             let key = d.format("%B %Y").to_string();
@@ -527,7 +534,7 @@ impl Desktop {
         let heading = if empty {
             "Your first clip".to_string()
         } else {
-            format!("{} saved items", self.library.len())
+            format!("{} saved", item_count(self.library.len()))
         };
         let info = if empty {
             format!(
@@ -590,7 +597,10 @@ impl Desktop {
                 box_frame().show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     title(ui, "Last 7 days");
-                    hint(ui, format!("{} items saved", days.iter().sum::<usize>()));
+                    hint(
+                        ui,
+                        format!("{} saved", item_count(days.iter().sum::<usize>())),
+                    );
                     let (r, _) =
                         ui.allocate_exact_size(vec2(ui.available_width(), 90.), Sense::hover());
                     for (j, &n) in days.iter().enumerate() {
@@ -778,4 +788,20 @@ impl Desktop {
             self.covers(ui, 165., false);
         }
     }
+}
+
+#[test]
+fn filter_counts_match_visible_clips() {
+    let mut c = Clip::new("Replay".into(), "robloxplayerbeta".into(), false, vec![]);
+    c.tags = "Solo, Round 2".into();
+    let clips = [c, Clip::new("Match".into(), "cs2".into(), false, vec![])];
+    let mut gallery = Gallery::default();
+    assert_eq!(item_count(filtered(&clips, &gallery, "").len()), "2 items");
+    assert_eq!(
+        item_count(filtered(&clips, &gallery, "ROBLOX").len()),
+        "1 item"
+    );
+    gallery.tag = "Round 2".into();
+    assert_eq!(filtered(&clips, &gallery, ""), [0]);
+    assert!(filtered(&clips, &gallery, "Counter-Strike").is_empty());
 }
