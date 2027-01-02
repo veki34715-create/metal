@@ -1,4 +1,5 @@
-mod horizon;
+mod gallery;
+mod shell;
 use super::*;
 use anyhow::Context;
 use eframe::egui::{self, *};
@@ -6,12 +7,12 @@ use egui_file_dialog::FileDialog;
 use media::Clip;
 use std::collections::HashMap;
 
-const LIME: Color32 = Color32::from_rgb(194, 248, 91);
-const INK: Color32 = Color32::from_rgb(13, 16, 22);
-const PANEL: Color32 = Color32::from_rgb(23, 28, 37);
-const LINE: Color32 = Color32::from_rgb(40, 47, 60);
-const DIM: Color32 = Color32::from_rgb(159, 168, 181);
-const LIGHT: Color32 = Color32::from_rgb(242, 245, 248);
+const LIME: Color32 = Color32::from_rgb(198, 250, 35);
+const INK: Color32 = Color32::from_rgb(0, 0, 0);
+const PANEL: Color32 = Color32::from_rgb(23, 23, 25);
+const LINE: Color32 = Color32::from_rgb(47, 47, 50);
+const DIM: Color32 = Color32::from_rgb(175, 175, 181);
+const LIGHT: Color32 = Color32::from_rgb(250, 250, 251);
 const RED: Color32 = Color32::from_rgb(255, 111, 113);
 const PAGES: [&str; 4] = ["Library", "Capture", "Editor", "Sharing"];
 
@@ -57,8 +58,8 @@ pub fn launch() -> Result<()> {
         rgba: icon.into_raw(),
     };
     let viewport = ViewportBuilder::default()
-        .with_inner_size([1120., 738.])
-        .with_min_inner_size([880., 590.])
+        .with_inner_size([1376., 840.])
+        .with_min_inner_size([940., 605.])
         .with_app_id("metal-replay")
         .with_icon(icon.clone());
     let opts = eframe::NativeOptions {
@@ -80,7 +81,7 @@ pub fn launch() -> Result<()> {
 fn primary(ui: &mut Ui, label: &str) -> bool {
     ui.add(
         Button::new(RichText::new(label).color(INK))
-            .fill(LIME)
+            .fill(LIGHT)
             .min_size(vec2(0., 35.)),
     )
     .clicked()
@@ -131,9 +132,12 @@ struct Desktop {
     message: String,
     library: Vec<Clip>,
     textures: HashMap<String, TextureHandle>,
+    visible: std::collections::HashSet<String>,
     logo: TextureHandle,
     search: String,
-    filter: usize,
+    gallery: gallery::Gallery,
+    history: Vec<usize>,
+    forward: Vec<usize>,
     selection: Option<Clip>,
     dialog: FileDialog,
     pick: String,
@@ -144,11 +148,13 @@ struct Desktop {
 }
 impl Desktop {
     fn new(ctx: &egui::Context, state: Value, icon: IconData) -> Result<Self> {
+        shell::fonts(ctx);
         let mut style = Style::default();
         style.visuals = Visuals::dark();
+        style.visuals.interact_cursor = Some(CursorIcon::PointingHand);
         style.visuals.panel_fill = INK;
         style.visuals.window_fill = PANEL;
-        style.visuals.override_text_color = Some(Color32::from_rgb(217, 222, 230));
+        style.visuals.override_text_color = Some(Color32::from_rgb(238, 238, 240));
         style.visuals.extreme_bg_color = INK;
         style.visuals.widgets.noninteractive.bg_stroke = Stroke::new(1_f32, LINE);
         for w in [
@@ -156,16 +162,16 @@ impl Desktop {
             &mut style.visuals.widgets.hovered,
             &mut style.visuals.widgets.active,
         ] {
-            w.corner_radius = 8.into();
+            w.corner_radius = 6.into();
             w.bg_stroke = Stroke::NONE;
         }
         style.visuals.widgets.inactive.bg_fill = LINE;
-        style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(58, 68, 83);
-        style.visuals.widgets.active.bg_fill = Color32::from_rgb(49, 65, 53);
+        style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(58, 58, 61);
+        style.visuals.widgets.active.bg_fill = Color32::from_rgb(66, 66, 69);
         style.visuals.widgets.active.weak_bg_fill = LINE;
         style.visuals.widgets.inactive.weak_bg_fill = LINE;
-        style.visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(65, 70, 78);
-        style.visuals.selection.bg_fill = Color32::from_rgb(65, 88, 36);
+        style.visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(62, 62, 64);
+        style.visuals.selection.bg_fill = Color32::from_rgb(67, 67, 70);
         style.visuals.selection.stroke = Stroke::new(1.5_f32, LIME);
         style.visuals.hyperlink_color = LIME;
         style.spacing.item_spacing = vec2(10., 10.);
@@ -192,9 +198,12 @@ impl Desktop {
             message: String::new(),
             library: media::list()?,
             textures: Default::default(),
+            visible: Default::default(),
             logo,
             search: String::new(),
-            filter: 0,
+            gallery: Default::default(),
+            history: vec![],
+            forward: vec![],
             selection: None,
             dialog: FileDialog::new(),
             pick: String::new(),
@@ -214,6 +223,7 @@ impl Desktop {
     fn refresh(&mut self) {
         if let Ok(items) = media::list() {
             self.library = items;
+            self.gallery.sizes.clear();
         }
     }
     fn recording(&self) -> bool {
@@ -245,185 +255,9 @@ impl Desktop {
             }
         }
     }
-    fn sidebar(&mut self, ctx: &egui::Context) {
-        SidePanel::left("navigation")
-            .exact_width(195.)
-            .resizable(false)
-            .frame(
-                Frame::new()
-                    .fill(Color32::from_rgb(18, 22, 29))
-                    .inner_margin(16),
-            )
-            .show(ctx, |ui| {
-                ui.add_space(9.);
-                ui.horizontal(|ui| {
-                    ui.image((self.logo.id(), vec2(39., 39.)));
-                    ui.label(RichText::new("Metal").size(23.));
-                });
-                ui.add_space(29.);
-                hint(ui, "WORKSPACE");
-                for (i, page) in PAGES.iter().enumerate() {
-                    let active = i == self.page;
-                    let (r, resp) =
-                        ui.allocate_exact_size(vec2(ui.available_width(), 42.), Sense::click());
-                    let p = ui.painter();
-                    let col = if active { LIME } else { DIM };
-                    if active || resp.hovered() {
-                        p.rect_filled(
-                            r,
-                            8.,
-                            if active {
-                                Color32::from_rgb(38, 51, 40)
-                            } else {
-                                LINE
-                            },
-                        );
-                    }
-                    let c = pos2(r.left() + 22., r.center().y);
-                    let pen = Stroke::new(1.7_f32, col);
-                    match i {
-                        0 => {
-                            for x in [-5., 5.] {
-                                for y in [-5., 5.] {
-                                    p.rect_stroke(
-                                        Rect::from_center_size(c + vec2(x, y), Vec2::splat(7.)),
-                                        1.,
-                                        pen,
-                                        StrokeKind::Inside,
-                                    );
-                                }
-                            }
-                        }
-                        1 => {
-                            p.circle_stroke(c, 9., pen);
-                            p.circle_filled(c, 4., col);
-                        }
-                        2 => {
-                            for (y, x) in [(-6., -3.), (0., 5.), (6., 0.)] {
-                                p.line_segment([c + vec2(-9., y), c + vec2(9., y)], pen);
-                                p.circle_filled(c + vec2(x, y), 2.6, col);
-                            }
-                        }
-                        _ => {
-                            for y in [-7., 7.] {
-                                p.circle_stroke(c + vec2(6., y), 3., pen);
-                                p.line_segment([c + vec2(-4., 0.), c + vec2(4., y * 0.8)], pen);
-                                p.circle_stroke(c - vec2(7., 0.), 3., pen);
-                            }
-                        }
-                    }
-                    p.text(
-                        c + vec2(22., 0.),
-                        Align2::LEFT_CENTER,
-                        *page,
-                        FontId::proportional(15.),
-                        col,
-                    );
-                    if resp.clicked() {
-                        self.page = i;
-                    }
-                }
-                ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-                    hint(ui, format!("Metal Replay   {}", env!("CARGO_PKG_VERSION")));
-                    if ui
-                        .add(Button::new(RichText::new("Quit Metal").color(DIM)).frame(false))
-                        .clicked()
-                    {
-                        self.confirm = Some((
-                            "Quit Metal and stop recording? Unsaved replay history will be lost."
-                                .into(),
-                            json!({"cmd":"quit"}),
-                        ));
-                    }
-                    if ui
-                        .add_sized(
-                            [ui.available_width(), 34.],
-                            Button::new("Open clips folder"),
-                        )
-                        .clicked()
-                    {
-                        self.act(json!({"cmd":"folder"}));
-                    }
-                    ui.separator();
-                    hint(
-                        ui,
-                        format!(
-                            "{:.1} GB free",
-                            self.state["free_mb"].as_f64().unwrap_or_default() / 1024.
-                        ),
-                    );
-                    let ratio = if !self.recording() {
-                        0.
-                    } else {
-                        self.state["seconds"].as_f64().unwrap_or_default()
-                            / self.state["settings"]["seconds"].as_f64().unwrap_or(30.)
-                    };
-                    ui.add(
-                        ProgressBar::new(ratio.min(1.) as f32)
-                            .fill(LIME)
-                            .desired_height(4.),
-                    );
-                    ui.label(if self.state["settings"]["session"] == true {
-                        "Full session".to_string()
-                    } else {
-                        format!("{}s replay", self.state["settings"]["seconds"])
-                    });
-                });
-            });
-    }
-    fn header(&mut self, ui: &mut Ui) {
-        let rec = self.recording();
-        let games = self.state["settings"]["mode"] == "games";
-        let paused = self.state["paused"] == true;
-        ui.horizontal(|ui| {
-            let (dot, _) = ui.allocate_exact_size(Vec2::splat(11.), Sense::hover());
-            ui.painter()
-                .circle_filled(dot.center(), 4.5, if rec { RED } else if games && !paused {LIME} else { DIM });
-            let status = if rec {
-                format!(
-                    "Recording   {}",
-                    clock(self.state["seconds"].as_u64().unwrap_or(0))
-                )
-            } else if paused {"Capture paused".into()} else if games {"Waiting for a game".into()}else{"Manual capture".into()};
-            ui.label(status);
-            if self.state["jobs"] != 0 {
-                hint(ui, format!("{} processing", self.state["jobs"]));
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if rec {
-                    let text = if self.state["settings"]["session"] == true {
-                        "Bookmark"
-                    } else {
-                        "Save replay"
-                    };
-                    if primary(
-                        ui,
-                        &format!("{}   F{}", text, self.state["settings"]["hotkey"]),
-                    ) {
-                        self.act(json!({"cmd":"clip"}));
-                    }
-                    if ui.button("Screenshot").clicked() {
-                        self.act(json!({"cmd":"screenshot"}));
-                    }
-                    if ui.button("Stop recording").clicked() {
-                        self.act(json!({"cmd":"stop"}));
-                    }
-                } else {
-                    if primary(ui, "Start recording") {self.act(json!({"cmd":"start"}));}
-                    if (!games || paused) && ui.button(if games {"Resume detection"}else{"Enable game detection"}).on_hover_text("Automatically record when a listed game runs. Display capture includes all visible windows.").clicked(){
-                        let mut saved=self.state["settings"].clone();
-                        saved["mode"]=json!("games");
-                        self.act(json!({"cmd":"settings","settings":saved}));
-                        if self.message.is_empty(){self.config.mode="games".into();}
-                    }
-                }
-            });
-        });
-        ui.separator();
-        ui.add_space(4.);
-    }
-    fn thumbnail(&mut self, ui: &mut Ui, c: &Clip, max: f32) {
-        if !self.textures.contains_key(&c.id) && self.textures.len() < 60 {
+    fn load_thumbnail(&mut self, ui: &Ui, c: &Clip) {
+        self.visible.insert(c.id.clone());
+        if !self.textures.contains_key(&c.id) && self.textures.len() < 80 {
             if let Ok(img) = image::open(media::path(&c.id, "jpg")) {
                 let img = img.into_rgb8();
                 let pixels =
@@ -435,6 +269,9 @@ impl Desktop {
                 );
             }
         }
+    }
+    fn thumbnail(&mut self, ui: &mut Ui, c: &Clip, max: f32) {
+        self.load_thumbnail(ui, c);
         if let Some(t) = self.textures.get(&c.id) {
             let size = vec2(max, max * 0.5625);
             let image = t.size_vec2();
@@ -448,286 +285,6 @@ impl Desktop {
                     .corner_radius(8.),
             );
         }
-    }
-    fn library(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("Library").size(26.));
-            if !self.library.is_empty() {
-                hint(ui, self.library.len().to_string());
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.button("Import media").clicked() {
-                    self.dialog = FileDialog::new();
-                    self.pick = "files".into();
-                    self.dialog.pick_multiple();
-                }
-                if ui.button("Import Medal folder").clicked() {
-                    self.dialog = FileDialog::new();
-                    self.pick = "medal".into();
-                    self.dialog.pick_directory();
-                }
-            });
-        });
-        ui.add_space(5.);
-        if self.library.is_empty() {
-            self.welcome(ui);
-            return;
-        }
-        ui.horizontal_wrapped(|ui| {
-            for (i, t) in ["All", "Highlights", "Sessions", "Exports", "Cloud"]
-                .iter()
-                .enumerate()
-            {
-                ui.selectable_value(&mut self.filter, i, *t);
-            }
-            ui.add(
-                TextEdit::singleline(&mut self.search)
-                    .background_color(PANEL)
-                    .margin(8)
-                    .hint_text("Search clips, games or tags")
-                    .desired_width(220.),
-            );
-        });
-        let q = self.search.to_lowercase();
-        let indices: Vec<_> = self
-            .library
-            .iter()
-            .enumerate()
-            .filter(|(_, c)| {
-                let matches = match self.filter {
-                    1 => c.auto,
-                    2 => c.name == "Session",
-                    3 => c.game == "Edit",
-                    4 => !c.link.is_empty(),
-                    _ => true,
-                };
-                matches
-                    && format!("{} {} {}", c.name, c.game, c.tags)
-                        .to_lowercase()
-                        .contains(&q)
-            })
-            .map(|(i, _)| i)
-            .collect();
-        if indices.is_empty() {
-            hint(ui, "No matching clips.")
-        }
-        let cols = (ui.available_width() / 245.).floor().clamp(2., 5.) as usize;
-        let mut visible = Vec::new();
-        for row in indices.chunks(cols) {
-            ui.columns(cols, |columns| {
-                for (col, &idx) in row.iter().enumerate() {
-                    let ui = &mut columns[col];
-                    let c = self.library[idx].clone();
-                    let w = ui.available_width() - 26.;
-                    let card = box_frame().inner_margin(12).show(ui, |ui| {
-                        let size = vec2(w, w * 0.5625);
-                        let area = Rect::from_min_size(ui.next_widget_position(), size);
-                        if ui.is_rect_visible(area) {
-                            visible.push(c.id.clone());
-                            self.thumbnail(ui, &c, w);
-                        }
-                        if !self.textures.contains_key(&c.id) || !ui.is_rect_visible(area) {
-                            let (r, _) = ui.allocate_exact_size(size, Sense::hover());
-                            ui.painter().rect_filled(r, 6., INK);
-                            ui.painter().text(
-                                r.center(),
-                                Align2::CENTER_CENTER,
-                                c.kind.to_uppercase(),
-                                FontId::proportional(15.),
-                                DIM,
-                            );
-                        }
-                        if c.duration > 0. {
-                            let badge = Rect::from_min_size(
-                                area.right_bottom() - vec2(68., 32.),
-                                vec2(60., 24.),
-                            );
-                            ui.painter()
-                                .rect_filled(badge, 6., Color32::from_black_alpha(195));
-                            ui.painter().text(
-                                badge.center(),
-                                Align2::CENTER_CENTER,
-                                clock(c.duration.round() as u64),
-                                FontId::proportional(13.),
-                                LIGHT,
-                            );
-                        }
-                        ui.add(
-                            Label::new(RichText::new(&c.name).size(16.).color(LIGHT)).truncate(),
-                        );
-                        let game = if c.game.is_empty() {
-                            "Desktop"
-                        } else {
-                            &c.game
-                        };
-                        ui.add(
-                            Label::new(
-                                RichText::new(format!(
-                                    "{game}   ·   {}{}",
-                                    if c.auto { "Highlight" } else { &c.kind },
-                                    if c.link.is_empty() {
-                                        ""
-                                    } else {
-                                        "   ·   Cloud"
-                                    }
-                                ))
-                                .color(DIM),
-                            )
-                            .truncate(),
-                        );
-                    });
-                    let resp = ui
-                        .interact(card.response.rect, ui.id().with(&c.id), Sense::click())
-                        .on_hover_cursor(CursorIcon::PointingHand);
-                    if resp.hovered() {
-                        ui.painter().rect_stroke(
-                            resp.rect,
-                            12.,
-                            Stroke::new(1_f32, LIME),
-                            StrokeKind::Inside,
-                        );
-                    }
-                    if resp.clicked() {
-                        self.selection = Some(c);
-                    }
-                }
-            });
-        }
-        self.textures.retain(|id, _| visible.contains(id));
-    }
-    fn welcome(&mut self, ui: &mut Ui) {
-        let rec = self.recording();
-        let s = &self.state["settings"];
-        let session = s["session"] == true;
-        let watching = s["mode"] == "games" && self.state["paused"] != true;
-        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 236.), Sense::hover());
-        horizon::paint(ui, r);
-        let x = r.left() + 30.;
-        let text = |dy: f32, t: &str, size: f32, c| {
-            ui.painter().text(
-                pos2(x, r.top() + dy),
-                Align2::LEFT_CENTER,
-                t,
-                FontId::proportional(size),
-                c,
-            );
-        };
-        text(
-            38.,
-            if session {
-                "FULL SESSION"
-            } else {
-                "INSTANT REPLAY"
-            },
-            12.,
-            LIME,
-        );
-        text(
-            86.,
-            if rec {
-                "Recording now"
-            } else if watching {
-                "Ready for your game"
-            } else {
-                "Your first clip"
-            },
-            if r.width() < 720. { 26. } else { 32. },
-            LIGHT,
-        );
-        text(
-            124.,
-            if rec {
-                "Your clips will appear here."
-            } else if watching {
-                "Capture starts when a listed game opens."
-            } else {
-                "Start recording to capture your gameplay."
-            },
-            14.,
-            Color32::from_rgb(195, 207, 218),
-        );
-        let key = Rect::from_min_size(pos2(x, r.top() + 160.), vec2(50., 34.));
-        let p = ui.painter();
-        p.rect_filled(key, 8., LIME);
-        p.text(
-            key.center(),
-            Align2::CENTER_CENTER,
-            format!("F{}", s["hotkey"]),
-            FontId::proportional(16.),
-            INK,
-        );
-        p.text(
-            key.right_center() + vec2(13., 0.),
-            Align2::LEFT_CENTER,
-            if session {
-                "Add a bookmark".to_string()
-            } else {
-                format!("Save the last {} seconds", s["seconds"])
-            },
-            FontId::proportional(15.),
-            LIGHT,
-        );
-        ui.add_space(12.);
-        ui.horizontal(|ui| {
-            title(ui, "Capture settings");
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.link("Edit settings").clicked() {
-                    self.page = 1;
-                }
-            });
-        });
-        ui.columns(3, |cols| {
-            for (ui, (name, value, detail)) in cols.iter_mut().zip([
-                (
-                    "Video",
-                    format!("{} px   /   {} fps", s["width"], s["fps"]),
-                    format!("Display {}", s["monitor"]),
-                ),
-                (
-                    "Audio",
-                    if s["audio"] == "" || (s["encoder"] == "lean" && !cfg!(windows)) {
-                        "Muted"
-                    } else {
-                        "Enabled"
-                    }
-                    .to_owned(),
-                    if s["encoder"] == "lean" && !cfg!(windows) {
-                        "Lean is video only"
-                    } else if s["audio"] == "" {
-                        "No tracks"
-                    } else {
-                        "Input configured"
-                    }
-                    .to_owned(),
-                ),
-                (
-                    "Save alerts",
-                    if s["alerts"] == true {
-                        "Sound + popup"
-                    } else {
-                        "Off"
-                    }
-                    .to_owned(),
-                    "After each clip".to_owned(),
-                ),
-            ]) {
-                box_frame().show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    hint(ui, name);
-                    ui.label(RichText::new(value).size(17.).color(LIGHT));
-                    hint(ui, detail);
-                });
-            }
-        });
-        ui.add_space(6.);
-        hint(
-            ui,
-            if s["window"] == "" {
-                "Display capture includes other visible windows. Close this window to keep Metal running in the background."
-            } else {
-                "Window capture is configured. Close this window to keep Metal running in the background."
-            },
-        );
     }
 }
 impl Desktop {
@@ -892,7 +449,7 @@ impl Desktop {
                     if let Err(e)=open_file(&c){self.message=e.to_string();}
                 }
                 if local && ui.button("Add to editor").clicked(){
-                    self.project.add(&c);self.page=2;done=true;
+                    self.project.add(&c);self.go(2);done=true;
                 }
                 if local && ui.button("Save copy").clicked(){
                     self.pick=format!("copy:{id}");
@@ -919,7 +476,7 @@ impl Desktop {
                     if ui.button("Upload and share").clicked(){
                         self.act(json!({"cmd":"upload","id":id,"public":self.public,"days":if self.permanent{0}else{14}}));done=true;
                     }
-                }else if ui.button("Set up sharing").clicked(){self.page=3;done=true;}
+                }else if ui.button("Set up sharing").clicked(){self.go(3);done=true;}
             }
             if !c.link.is_empty(){
                 if ui.button("Copy viewing link").clicked(){ctx.copy_text(c.link.clone());self.message="Link copied".into();}
@@ -969,50 +526,99 @@ fn open_file(c: &Clip) -> Result<()> {
 impl eframe::App for Desktop {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll(ctx);
-        self.sidebar(ctx);
-        TopBottomPanel::bottom("status")
-            .frame(Frame::new().fill(PANEL).inner_margin(12))
-            .show(ctx, |ui| {
-                let warn = self.state["warnings"].as_str().unwrap_or_default();
-                let text = if !self.message.is_empty() {
-                    &self.message
-                } else if !warn.is_empty() {
-                    warn
-                } else if self.state["hotkey"] == false {
-                    "Shortcut unavailable. Choose a different F-key."
-                } else {
-                    self.state["message"].as_str().unwrap_or_default()
-                };
-                ui.horizontal(|ui| {
-                    if !self.message.is_empty() && ui.small_button("Dismiss").clicked() {
-                        ui.ctx()
-                            .data_mut(|d| d.insert_temp(Id::new("dismiss"), true));
-                    }
-                    ui.add(
-                        Label::new(
-                            RichText::new(if text.is_empty() { "Ready" } else { text })
-                                .color(if warn.is_empty() { DIM } else { RED }),
-                        )
-                        .truncate(),
-                    )
-                    .on_hover_text(text);
+        self.visible.clear();
+        self.header(ctx);
+        self.rail(ctx);
+        if self.page == 4 {
+            self.activity(ctx);
+        }
+        if self.gallery.credits {
+            Window::new("Icon credits")
+                .open(&mut self.gallery.credits)
+                .vscroll(true)
+                .default_width(500.)
+                .show(ctx, |ui| {
+                    ui.label(include_str!("../packaging/Phosphor-LICENSE"));
                 });
-                if ctx
-                    .data_mut(|d| d.remove_temp::<bool>(Id::new("dismiss")))
-                    .is_some()
-                {
-                    self.message.clear();
-                }
-            });
+        }
+        if self.page == 0 {
+            self.collections(ctx);
+        }
+        if !self.message.is_empty()
+            || self.state["hotkey"] == false
+            || self.state["warnings"] != ""
+            || self.state["message"]
+                .as_str()
+                .is_some_and(|s| !s.is_empty())
+        {
+            TopBottomPanel::bottom("status")
+                .frame(Frame::new().fill(PANEL).inner_margin(12))
+                .show(ctx, |ui| {
+                    let warn = self.state["warnings"].as_str().unwrap_or_default();
+                    let text = if !self.message.is_empty() {
+                        &self.message
+                    } else if !warn.is_empty() {
+                        warn
+                    } else if self.state["hotkey"] == false {
+                        "Shortcut unavailable. Choose a different F-key."
+                    } else {
+                        self.state["message"].as_str().unwrap_or_default()
+                    };
+                    ui.horizontal(|ui| {
+                        if !self.message.is_empty() && ui.small_button("Dismiss").clicked() {
+                            ui.ctx()
+                                .data_mut(|d| d.insert_temp(Id::new("dismiss"), true));
+                        }
+                        ui.add(
+                            Label::new(
+                                RichText::new(if text.is_empty() { "Ready" } else { text })
+                                    .color(if warn.is_empty() { DIM } else { RED }),
+                            )
+                            .truncate(),
+                        )
+                        .on_hover_text(text);
+                    });
+                    if ctx
+                        .data_mut(|d| d.remove_temp::<bool>(Id::new("dismiss")))
+                        .is_some()
+                    {
+                        self.message.clear();
+                    }
+                });
+        }
         CentralPanel::default()
-            .frame(Frame::new().fill(INK).inner_margin(24))
+            .frame(Frame::new().fill(INK).inner_margin(16))
             .show(ctx, |ui| {
-                self.header(ui);
+                if self.page == 0 {
+                    self.filters(ui);
+                }
+                if self.page == 5 {
+                    let r = ui.max_rect();
+                    let mut mesh = Mesh::default();
+                    for (y, l, rgb) in [
+                        (0., [17, 23, 26], [28, 19, 14]),
+                        (0.35, [21, 36, 38], [38, 41, 18]),
+                        (0.82, [0; 3], [0; 3]),
+                    ] {
+                        for (x, [red, green, blue]) in [(0., l), (1., rgb)] {
+                            mesh.colored_vertex(
+                                r.lerp_inside(vec2(x, y)),
+                                Color32::from_rgb(red, green, blue),
+                            );
+                        }
+                    }
+                    for j in [0, 2] {
+                        mesh.add_triangle(j, j + 1, j + 2);
+                        mesh.add_triangle(j + 1, j + 2, j + 3);
+                    }
+                    ui.painter().add(mesh);
+                }
                 ScrollArea::vertical()
                     .id_salt(self.page)
                     .auto_shrink([false, false])
                     .show(ui, |ui| match self.page {
                         0 => self.library(ui),
+                        4 | 5 => self.discover(ui),
                         2 => {
                             if let Some(cmd) = self.project.draw(ui, &self.library) {
                                 self.act(cmd);
@@ -1045,6 +651,8 @@ impl eframe::App for Desktop {
                 });
             });
         }
+        self.textures.retain(|id, _| self.visible.contains(id));
+        shell::cursor(ctx);
     }
 }
 
