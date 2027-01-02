@@ -6,13 +6,13 @@ Metal is a free, MIT-licensed gameplay recorder and clip editor. It's an early a
 
 Metal Replay opens in a native Rust desktop window built with egui. It works offline and needs no browser or web server. The window talks to the recorder through a Windows named pipe or a private Unix socket. Close it to release the graphics resources while keeping capture active. Metal uses FFmpeg and FFprobe for media processing.
 
-## Install 1.1.1
+## Install 1.2.0
 
-Download [Metal Setup](https://github.com/veki34715-create/metal/releases/tag/v1.1.1). Windows Setup includes the media tools. Linux and macOS may download additional packages. Before upgrading from a previous version, use Quit Metal in the old dashboard or Windows tray. Closing the old tab alone leaves the recorder running. Keep the existing data folder to retain clips and settings. These builds do not have a publisher certificate or Apple notarization. Verify the SHA256SUMS file before installing.
+Download [Metal Setup](https://github.com/veki34715-create/metal/releases/tag/v1.2.0). Windows Setup includes the media tools. Linux and macOS may download additional packages. Before upgrading from a previous version, use Quit Metal in the old dashboard or Windows tray. Closing the old tab alone leaves the recorder running. Keep the existing data folder to retain clips and settings. These builds do not have a publisher certificate or Apple notarization. Verify the SHA256SUMS file before installing.
 
 - **Windows x64** · Run the MetalSetup EXE. It copies Metal Replay to your user Start menu, creates a desktop shortcut and installs its own FFmpeg and FFprobe under `%LOCALAPPDATA%\Metal\Tools\ffmpeg-9.1`. No WinGet, PATH changes or separate downloads are required. Allow 250 MB free for a new installation or 500 MB for repair. Run Setup again to repair damaged tools.
 - **macOS Apple silicon** · Extract the ZIP and open Metal Setup. It installs Metal Replay in your personal Applications folder. Install [Homebrew](https://brew.sh) first if you need FFmpeg. macOS may block unnotarized apps.
-- **Linux x86-64** · Use Ubuntu 24.04 or a compatible Debian-based distribution with glibc 2.39 or newer. From Downloads run `sudo apt install ./MetalSetup-1.1.1-Linux-x64.deb` and launch Metal Replay in an Xorg session. The terminal command is `metal-replay`.
+- **Linux x86-64** · Use Ubuntu 24.04 or a compatible Debian-based distribution with glibc 2.39 or newer. From Downloads run `sudo apt install ./MetalSetup-1.2.0-Linux-x64.deb` and launch Metal Replay in an Xorg session. The terminal command is `metal-replay`.
 
 For a source build, install stable Rust, a recent full FFmpeg with FFprobe, libx264 and drawtext, and X11 development headers on Linux. Run `cargo build --release --locked`. The output is in `target/release`. Run `rustc --edition 2024 packaging/package.rs -o pack`, then `./pack Linux target/release/metal x64` in a clean checkout for Linux packaging. For the Windows installer follow the media and windows-setup jobs in .github/workflows/build.yml. The fourth packaging argument is the verified tools.xz payload.
 
@@ -21,8 +21,8 @@ Windows Setup distributes unmodified [Gyan FFmpeg Essentials 9.1](https://github
 ## Run Metal
 
 1. Open **Metal Replay** from the desktop shortcut, Start menu, Applications folder or Linux app launcher. On a source build run the executable with no arguments. The Library appears in its own window.
-2. In **Capture**, choose your monitor, recording mode, replay duration from 15 to 1,200 seconds, and audio sources. Save settings, then start recording. Display capture includes everything visible. On Windows, select Auto and enter an exact window title for targeted GDI capture. It may show black frames with protected games. Verify a test clip before playing.
-3. Press **F8** (configurable from F1 through F12) to save a replay. Full session mode makes F8 a bookmark key. Stop recording or exit the detected game to finish a session.
+2. In **Capture**, choose your monitor, recording mode, replay duration from 15 to 1,200 seconds, and audio sources. Game detection is on by default for new installs. While Metal is running, opening a listed game starts capture and exiting it stops capture. Adjust the process list under Games and integrations. Existing settings are preserved. Choose **Enable game detection** to switch from Manual, or **Resume detection** after stopping manually. Display capture includes everything visible. On Windows, select Auto and enter an exact window title for targeted GDI capture. It may show black frames with protected games. Verify a test clip before playing.
+3. Press **F8** (configurable from F1 through F12) to save a replay. A short chime and popup confirm a successful save. Toggle them in Capture. Windows overlays work best in borderless mode. Linux needs a notification service and paplay, aplay or ffplay. Full session mode makes F8 a bookmark key. Stop recording or exit the detected game to finish a session.
 4. Open a video in **Library** to rename, tag, share or edit it. Add a cut for each segment, set the in and out points, then reorder cuts. Gain 0 mutes a track and 1 keeps its original volume. Add caption, sticker and sound layers in seconds on the output timeline. Export renders all layers and effects to an MP4.
 5. Closing the window leaves Metal running. On Windows, right-click the tray icon to control capture, save a replay or quit. Launch the executable again to reopen it. Choose **Quit Metal** to stop the background process.
 

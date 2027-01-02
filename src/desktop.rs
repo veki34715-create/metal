@@ -1,3 +1,4 @@
+mod horizon;
 use super::*;
 use anyhow::Context;
 use eframe::egui::{self, *};
@@ -6,9 +7,9 @@ use media::Clip;
 use std::collections::HashMap;
 
 const LIME: Color32 = Color32::from_rgb(194, 248, 91);
-const INK: Color32 = Color32::from_rgb(15, 17, 20);
-const PANEL: Color32 = Color32::from_rgb(26, 29, 34);
-const LINE: Color32 = Color32::from_rgb(48, 52, 59);
+const INK: Color32 = Color32::from_rgb(13, 16, 22);
+const PANEL: Color32 = Color32::from_rgb(23, 28, 37);
+const LINE: Color32 = Color32::from_rgb(40, 47, 60);
 const DIM: Color32 = Color32::from_rgb(159, 168, 181);
 const LIGHT: Color32 = Color32::from_rgb(242, 245, 248);
 const RED: Color32 = Color32::from_rgb(255, 111, 113);
@@ -78,7 +79,7 @@ pub fn launch() -> Result<()> {
 
 fn primary(ui: &mut Ui, label: &str) -> bool {
     ui.add(
-        Button::new(RichText::new(label).strong().color(INK))
+        Button::new(RichText::new(label).color(INK))
             .fill(LIME)
             .min_size(vec2(0., 35.)),
     )
@@ -92,10 +93,10 @@ fn box_frame() -> Frame {
         .stroke(Stroke::new(1_f32, LINE))
 }
 fn title(ui: &mut Ui, s: &str) {
-    ui.label(RichText::new(s).strong().size(18.).color(LIGHT));
+    ui.label(RichText::new(s).size(18.).color(LIGHT));
 }
 fn hint(ui: &mut Ui, s: impl Into<String>) {
-    ui.label(RichText::new(s).color(DIM));
+    ui.label(RichText::new(s).size(13.).color(DIM));
 }
 fn clock(t: u64) -> String {
     format!("{:02}:{:02}", t / 60, t % 60)
@@ -147,7 +148,21 @@ impl Desktop {
         style.visuals = Visuals::dark();
         style.visuals.panel_fill = INK;
         style.visuals.window_fill = PANEL;
-        style.visuals.override_text_color = Some(LIGHT);
+        style.visuals.override_text_color = Some(Color32::from_rgb(217, 222, 230));
+        style.visuals.extreme_bg_color = INK;
+        style.visuals.widgets.noninteractive.bg_stroke = Stroke::new(1_f32, LINE);
+        for w in [
+            &mut style.visuals.widgets.inactive,
+            &mut style.visuals.widgets.hovered,
+            &mut style.visuals.widgets.active,
+        ] {
+            w.corner_radius = 8.into();
+            w.bg_stroke = Stroke::NONE;
+        }
+        style.visuals.widgets.inactive.bg_fill = LINE;
+        style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(58, 68, 83);
+        style.visuals.widgets.active.bg_fill = Color32::from_rgb(49, 65, 53);
+        style.visuals.widgets.active.weak_bg_fill = LINE;
         style.visuals.widgets.inactive.weak_bg_fill = LINE;
         style.visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(65, 70, 78);
         style.visuals.selection.bg_fill = Color32::from_rgb(65, 88, 36);
@@ -157,7 +172,7 @@ impl Desktop {
         style.spacing.button_padding = vec2(13., 8.);
         style.spacing.interact_size.y = 30.;
         for t in [TextStyle::Button, TextStyle::Body] {
-            style.text_styles.insert(t, FontId::proportional(15.));
+            style.text_styles.insert(t, FontId::proportional(14.));
         }
         ctx.set_style(style);
         let logo = ctx.load_texture(
@@ -236,28 +251,29 @@ impl Desktop {
             .resizable(false)
             .frame(
                 Frame::new()
-                    .fill(Color32::from_rgb(21, 23, 27))
+                    .fill(Color32::from_rgb(18, 22, 29))
                     .inner_margin(16),
             )
             .show(ctx, |ui| {
                 ui.add_space(9.);
                 ui.horizontal(|ui| {
                     ui.image((self.logo.id(), vec2(39., 39.)));
-                    ui.label(RichText::new("Metal").size(25.).strong());
+                    ui.label(RichText::new("Metal").size(23.));
                 });
-                ui.add_space(25.);
+                ui.add_space(29.);
+                hint(ui, "WORKSPACE");
                 for (i, page) in PAGES.iter().enumerate() {
                     let active = i == self.page;
                     let (r, resp) =
                         ui.allocate_exact_size(vec2(ui.available_width(), 42.), Sense::click());
                     let p = ui.painter();
-                    let col = if active { LIME } else { LIGHT };
+                    let col = if active { LIME } else { DIM };
                     if active || resp.hovered() {
                         p.rect_filled(
                             r,
                             8.,
                             if active {
-                                Color32::from_rgb(43, 54, 34)
+                                Color32::from_rgb(38, 51, 40)
                             } else {
                                 LINE
                             },
@@ -300,7 +316,7 @@ impl Desktop {
                         c + vec2(22., 0.),
                         Align2::LEFT_CENTER,
                         *page,
-                        FontId::proportional(16.),
+                        FontId::proportional(15.),
                         col,
                     );
                     if resp.clicked() {
@@ -309,14 +325,23 @@ impl Desktop {
                 }
                 ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
                     hint(ui, format!("Metal Replay   {}", env!("CARGO_PKG_VERSION")));
-                    if ui.button("Quit Metal").clicked() {
+                    if ui
+                        .add(Button::new(RichText::new("Quit Metal").color(DIM)).frame(false))
+                        .clicked()
+                    {
                         self.confirm = Some((
                             "Quit Metal and stop recording? Unsaved replay history will be lost."
                                 .into(),
                             json!({"cmd":"quit"}),
                         ));
                     }
-                    if ui.button("Open folder").clicked() {
+                    if ui
+                        .add_sized(
+                            [ui.available_width(), 34.],
+                            Button::new("Open clips folder"),
+                        )
+                        .clicked()
+                    {
                         self.act(json!({"cmd":"folder"}));
                     }
                     ui.separator();
@@ -348,19 +373,19 @@ impl Desktop {
     }
     fn header(&mut self, ui: &mut Ui) {
         let rec = self.recording();
+        let games = self.state["settings"]["mode"] == "games";
+        let paused = self.state["paused"] == true;
         ui.horizontal(|ui| {
             let (dot, _) = ui.allocate_exact_size(Vec2::splat(11.), Sense::hover());
             ui.painter()
-                .circle_filled(dot.center(), 4.5, if rec { RED } else { DIM });
+                .circle_filled(dot.center(), 4.5, if rec { RED } else if games && !paused {LIME} else { DIM });
             let status = if rec {
                 format!(
                     "Recording   {}",
                     clock(self.state["seconds"].as_u64().unwrap_or(0))
                 )
-            } else {
-                "Standby".into()
-            };
-            ui.strong(status);
+            } else if paused {"Capture paused".into()} else if games {"Waiting for a game".into()}else{"Manual capture".into()};
+            ui.label(status);
             if self.state["jobs"] != 0 {
                 hint(ui, format!("{} processing", self.state["jobs"]));
             }
@@ -383,8 +408,14 @@ impl Desktop {
                     if ui.button("Stop recording").clicked() {
                         self.act(json!({"cmd":"stop"}));
                     }
-                } else if primary(ui, "Start recording") {
-                    self.act(json!({"cmd":"start"}));
+                } else {
+                    if primary(ui, "Start recording") {self.act(json!({"cmd":"start"}));}
+                    if (!games || paused) && ui.button(if games {"Resume detection"}else{"Enable game detection"}).on_hover_text("Automatically record when a listed game runs. Display capture includes all visible windows.").clicked(){
+                        let mut saved=self.state["settings"].clone();
+                        saved["mode"]=json!("games");
+                        self.act(json!({"cmd":"settings","settings":saved}));
+                        if self.message.is_empty(){self.config.mode="games".into();}
+                    }
                 }
             });
         });
@@ -405,17 +436,25 @@ impl Desktop {
             }
         }
         if let Some(t) = self.textures.get(&c.id) {
+            let size = vec2(max, max * 0.5625);
+            let image = t.size_vec2();
+            let ratio = (image.x / image.y) / (size.x / size.y);
+            let crop = vec2((1. / ratio).min(1.), ratio.min(1.));
             ui.add(
                 egui::Image::new(t)
-                    .fit_to_exact_size(vec2(max, max * 0.5625))
-                    .corner_radius(6.),
+                    .uv(Rect::from_center_size(pos2(0.5, 0.5), crop))
+                    .maintain_aspect_ratio(false)
+                    .fit_to_exact_size(size)
+                    .corner_radius(8.),
             );
         }
     }
     fn library(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Library").size(28.).strong());
-            hint(ui, self.library.len().to_string());
+            ui.label(RichText::new("Library").size(26.));
+            if !self.library.is_empty() {
+                hint(ui, self.library.len().to_string());
+            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui.button("Import media").clicked() {
                     self.dialog = FileDialog::new();
@@ -443,6 +482,8 @@ impl Desktop {
             }
             ui.add(
                 TextEdit::singleline(&mut self.search)
+                    .background_color(PANEL)
+                    .margin(8)
                     .hint_text("Search clips, games or tags")
                     .desired_width(220.),
             );
@@ -496,7 +537,24 @@ impl Desktop {
                                 DIM,
                             );
                         }
-                        ui.add(Label::new(RichText::new(&c.name).strong()).truncate());
+                        if c.duration > 0. {
+                            let badge = Rect::from_min_size(
+                                area.right_bottom() - vec2(68., 32.),
+                                vec2(60., 24.),
+                            );
+                            ui.painter()
+                                .rect_filled(badge, 6., Color32::from_black_alpha(195));
+                            ui.painter().text(
+                                badge.center(),
+                                Align2::CENTER_CENTER,
+                                clock(c.duration.round() as u64),
+                                FontId::proportional(13.),
+                                LIGHT,
+                            );
+                        }
+                        ui.add(
+                            Label::new(RichText::new(&c.name).size(16.).color(LIGHT)).truncate(),
+                        );
                         let game = if c.game.is_empty() {
                             "Desktop"
                         } else {
@@ -506,7 +564,7 @@ impl Desktop {
                             Label::new(
                                 RichText::new(format!(
                                     "{game}   ·   {}{}",
-                                    clock(c.duration.round() as u64),
+                                    if c.auto { "Highlight" } else { &c.kind },
                                     if c.link.is_empty() {
                                         ""
                                     } else {
@@ -540,106 +598,142 @@ impl Desktop {
     fn welcome(&mut self, ui: &mut Ui) {
         let rec = self.recording();
         let s = &self.state["settings"];
-        let key = format!("F{}", s["hotkey"]);
-        let desc = if s["session"] == true {
-            format!("Press {key} during a session to add a bookmark.")
-        } else {
-            format!("Press {key} to save the last {} seconds.", s["seconds"])
-        };
-        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 216.), Sense::hover());
-        let action = ui
-            .interact(
-                Rect::from_center_size(pos2(r.right() - 122., r.center().y), Vec2::splat(88.)),
-                ui.id().with("quick"),
-                Sense::click(),
-            )
-            .on_hover_cursor(CursorIcon::PointingHand)
-            .on_hover_text(if rec {
-                "Save replay or bookmark"
-            } else {
-                "Start recording"
-            });
-        let p = ui.painter().with_clip_rect(r);
-        p.rect_filled(r, 14., Color32::from_rgb(29, 34, 32));
-        let center = pos2(r.right() - 122., r.center().y);
-        for i in 0..15 {
-            let a = i as f32;
-            p.circle_stroke(
-                center,
-                52. + a * 10.,
-                Stroke::new(
-                    1_f32,
-                    Color32::from_rgba_unmultiplied(169, 230, 92, 70 - i * 4),
-                ),
-            );
-        }
-        p.circle_filled(center, if action.hovered() { 45. } else { 42. }, LIME);
-        p.add(Shape::convex_polygon(
-            vec![
-                center + vec2(-10., -18.),
-                center + vec2(19., 0.),
-                center + vec2(-10., 18.),
-            ],
-            INK,
-            Stroke::NONE,
-        ));
-        let x = r.left() + 24.;
-        for (dy, text, size, color) in [
-            (
-                31.,
-                if s["session"] == true {
-                    "FULL SESSION"
-                } else {
-                    "INSTANT REPLAY"
-                },
-                13.,
-                LIME,
-            ),
-            (
-                77.,
-                if rec {
-                    "Ready for your first clip"
-                } else {
-                    "Capture your next play"
-                },
-                26.,
-                LIGHT,
-            ),
-            (115., desc.as_str(), 16., LIGHT),
-            (
-                166.,
-                "Close the window to keep recording in the background.",
-                14.,
-                DIM,
-            ),
-        ] {
-            p.text(
+        let session = s["session"] == true;
+        let watching = s["mode"] == "games" && self.state["paused"] != true;
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 236.), Sense::hover());
+        horizon::paint(ui, r);
+        let x = r.left() + 30.;
+        let text = |dy: f32, t: &str, size: f32, c| {
+            ui.painter().text(
                 pos2(x, r.top() + dy),
                 Align2::LEFT_CENTER,
-                text,
+                t,
                 FontId::proportional(size),
-                color,
+                c,
             );
-        }
-        ui.add_space(6.);
-        box_frame().show(ui,|ui|{
-            ui.set_width(ui.available_width());
-            title(ui,"Current setup");
-            ui.horizontal_wrapped(|ui|{
-                hint(ui,format!("Display {}    ·    {} px    ·    {} fps    ·    {}    ·    {}",s["monitor"],s["width"],s["fps"],s["encoder"].as_str().unwrap_or_default(),if s["audio"]==""{"No audio"}else{"Audio on"}));
-                if ui.button("Configure").clicked(){self.page=1;}
+        };
+        text(
+            38.,
+            if session {
+                "FULL SESSION"
+            } else {
+                "INSTANT REPLAY"
+            },
+            12.,
+            LIME,
+        );
+        text(
+            86.,
+            if rec {
+                "Recording now"
+            } else if watching {
+                "Ready for your game"
+            } else {
+                "Your first clip"
+            },
+            if r.width() < 720. { 26. } else { 32. },
+            LIGHT,
+        );
+        text(
+            124.,
+            if rec {
+                "Your clips will appear here."
+            } else if watching {
+                "Capture starts when a listed game opens."
+            } else {
+                "Start recording to capture your gameplay."
+            },
+            14.,
+            Color32::from_rgb(195, 207, 218),
+        );
+        let key = Rect::from_min_size(pos2(x, r.top() + 160.), vec2(50., 34.));
+        let p = ui.painter();
+        p.rect_filled(key, 8., LIME);
+        p.text(
+            key.center(),
+            Align2::CENTER_CENTER,
+            format!("F{}", s["hotkey"]),
+            FontId::proportional(16.),
+            INK,
+        );
+        p.text(
+            key.right_center() + vec2(13., 0.),
+            Align2::LEFT_CENTER,
+            if session {
+                "Add a bookmark".to_string()
+            } else {
+                format!("Save the last {} seconds", s["seconds"])
+            },
+            FontId::proportional(15.),
+            LIGHT,
+        );
+        ui.add_space(12.);
+        ui.horizontal(|ui| {
+            title(ui, "Capture settings");
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui.link("Edit settings").clicked() {
+                    self.page = 1;
+                }
             });
-            hint(ui,"Display recording includes other visible windows. Check your capture settings before playing.");
         });
-        if action.clicked() {
-            self.act(json!({"cmd":if rec{"clip"}else{"start"}}));
-        }
+        ui.columns(3, |cols| {
+            for (ui, (name, value, detail)) in cols.iter_mut().zip([
+                (
+                    "Video",
+                    format!("{} px   /   {} fps", s["width"], s["fps"]),
+                    format!("Display {}", s["monitor"]),
+                ),
+                (
+                    "Audio",
+                    if s["audio"] == "" || (s["encoder"] == "lean" && !cfg!(windows)) {
+                        "Muted"
+                    } else {
+                        "Enabled"
+                    }
+                    .to_owned(),
+                    if s["encoder"] == "lean" && !cfg!(windows) {
+                        "Lean is video only"
+                    } else if s["audio"] == "" {
+                        "No tracks"
+                    } else {
+                        "Input configured"
+                    }
+                    .to_owned(),
+                ),
+                (
+                    "Save alerts",
+                    if s["alerts"] == true {
+                        "Sound + popup"
+                    } else {
+                        "Off"
+                    }
+                    .to_owned(),
+                    "After each clip".to_owned(),
+                ),
+            ]) {
+                box_frame().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    hint(ui, name);
+                    ui.label(RichText::new(value).size(17.).color(LIGHT));
+                    hint(ui, detail);
+                });
+            }
+        });
+        ui.add_space(6.);
+        hint(
+            ui,
+            if s["window"] == "" {
+                "Display capture includes other visible windows. Close this window to keep Metal running in the background."
+            } else {
+                "Window capture is configured. Close this window to keep Metal running in the background."
+            },
+        );
     }
 }
 impl Desktop {
     fn preferences(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(PAGES[self.page]).size(28.).strong());
+            ui.label(RichText::new(PAGES[self.page]).size(26.));
             if self.recording() {
                 hint(ui, "Stop recording before saving settings.");
             }
@@ -686,23 +780,60 @@ impl Desktop {
             }
             return;
         }
-        box_frame().show(ui,|ui|{
+        box_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            title(ui,"Recording");
-            ui.horizontal_wrapped(|ui|{
-                ui.label("Start");
-                choice(ui,"mode",&mut c.mode,&["manual","games","desktop"]);
-                number(ui,"Monitor",&mut c.monitor,0,32);
-                number(ui,"Replay (seconds)",&mut c.seconds,15,1200);
-                number(ui,"Hotkey  F",&mut c.hotkey,1,12);
+            title(ui, "Recording");
+            ui.horizontal_wrapped(|ui| {
+                for (mode, label) in [
+                    ("games", "Game detection"),
+                    ("manual", "Manual"),
+                    ("desktop", "Desktop"),
+                ] {
+                    ui.selectable_value(&mut c.mode, mode.to_string(), label);
+                }
             });
-            hint(ui,"Manual starts on demand. Games follows the process list. Desktop starts when Metal launches.");
-            ui.checkbox(&mut c.session,"Record full sessions and use the hotkey for bookmarks");
-            ui.checkbox(&mut c.alerts,"Sound and desktop notifications");
-            ui.checkbox(&mut c.login,"Start in the background at sign-in");
-            ui.horizontal(|ui|number(ui,"Free space reserve (MB)",&mut c.reserve_mb,512,1000000));
+            hint(
+                ui,
+                match c.mode.as_str() {
+                    "games" => "Recording starts when a listed game opens and stops when it exits.",
+                    "desktop" => "Capture starts when Metal opens.",
+                    _ => "Use Start recording to begin capture.",
+                },
+            );
+            ui.horizontal_wrapped(|ui| {
+                number(ui, "Monitor", &mut c.monitor, 0, 32);
+                number(ui, "Replay (seconds)", &mut c.seconds, 15, 1200);
+                number(ui, "Hotkey  F", &mut c.hotkey, 1, 12);
+            });
+            hint(
+                ui,
+                "Display capture records everything visible on your monitor.",
+            );
+            ui.checkbox(
+                &mut c.session,
+                "Record full sessions and use the hotkey for bookmarks",
+            );
+            ui.checkbox(
+                &mut c.alerts,
+                "Play a sound and show a popup when a clip is saved",
+            );
+            ui.checkbox(&mut c.login, "Start in the background at sign-in");
+            ui.horizontal(|ui| {
+                number(
+                    ui,
+                    "Free space reserve (MB)",
+                    &mut c.reserve_mb,
+                    512,
+                    1000000,
+                )
+            });
             #[cfg(windows)]
-            field(ui,"Window title (exact, requires Auto or H.264). Leave blank for the whole display.",&mut c.window,false);
+            field(
+                ui,
+                "Window title (exact, requires Auto or H.264). Leave blank for the whole display.",
+                &mut c.window,
+                false,
+            );
         });
         box_frame().show(ui,|ui|{
             ui.set_width(ui.available_width());
@@ -727,7 +858,7 @@ impl Desktop {
         box_frame().show(ui,|ui|{
             ui.set_width(ui.available_width());
             title(ui,"Games and integrations");
-            field(ui,"Game process names",&mut c.games,false);
+            field(ui,"Game process names (comma-separated)",&mut c.games,false);
             ui.label("Per-game presets");
             ui.add(TextEdit::multiline(&mut c.profiles).desired_rows(2).desired_width(f32::INFINITY).hint_text("cs2 = Competitive\ndota2 = Balanced"));
             ui.checkbox(&mut c.api,"Enable local HTTP API and game integrations after restart");
@@ -984,7 +1115,7 @@ impl Project {
         }
         let mut export = None;
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Editor").size(28.).strong());
+            ui.label(RichText::new("Editor").size(26.));
             let total: f64 = self.cuts.iter().map(|c| (c.end - c.start) / c.speed).sum();
             hint(ui, clock(total as u64));
             if !self.cuts.is_empty() && primary(ui, "Export MP4") {

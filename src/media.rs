@@ -241,14 +241,7 @@ pub fn thumbnail(clip: &Clip) {
 pub fn publish(app: &App, clip: Clip) -> Result<String> {
     thumbnail(&clip);
     clip.store()?;
-    controls::notify(
-        app,
-        if clip.kind == "video" {
-            "Clip saved"
-        } else {
-            "Media saved"
-        },
-    );
+    feedback::saved(app, clip.kind == "video");
     if app.config().auto_upload && clip.kind == "video" {
         cloud::upload(app, &clip.id, 0, false)?;
     }

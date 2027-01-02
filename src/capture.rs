@@ -10,12 +10,19 @@ pub enum Action {
 }
 #[cfg(not(windows))]
 fn processes() -> Vec<(String, u32)> {
-    let Ok(out) = command("ps").args(["-A", "-o", "comm="]).output() else {
+    let Ok(out) = command("ps")
+        .args(["-A", "-o", "state=", "-o", "comm="])
+        .output()
+    else {
         return vec![];
     };
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|line| {
+            let (state, line) = line.trim().split_once(char::is_whitespace)?;
+            if state.starts_with('Z') {
+                return None;
+            }
             Some((
                 Path::new(line.trim()).file_name()?.to_str()?.to_lowercase(),
                 0,
@@ -467,6 +474,7 @@ pub fn engine(app: App, rx: Receiver<Action>) {
         if action.is_none() && hotkey.as_mut().is_some_and(|k| k.pressed()) {
             action = Some(Action::Event("Replay".into(), 0, 0, false));
         }
+        let previously_paused = paused;
         let quit = matches!(action, Some(Action::Quit));
         let mut stop = quit;
         let mut start = None;
@@ -507,7 +515,7 @@ pub fn engine(app: App, rx: Receiver<Action>) {
         if check {
             last_check = Instant::now();
         }
-        if !paused && !quit && check {
+        if !paused && !stop && check {
             let c = app.config();
             if c.mode == "games" {
                 let game = detect(&c);
@@ -561,6 +569,9 @@ pub fn engine(app: App, rx: Receiver<Action>) {
                     app.say(e);
                 }
             }
+        }
+        if paused != previously_paused {
+            app.status.lock().unwrap().paused = paused;
         }
     }
 }

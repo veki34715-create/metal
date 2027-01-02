@@ -21,6 +21,7 @@ mod capture;
 mod cloud;
 mod controls;
 mod desktop;
+mod feedback;
 mod hotkey;
 mod ipc;
 mod lean;
@@ -58,7 +59,7 @@ struct Settings {
 }
 impl Default for Settings {
     fn default() -> Self {
-        Self{api:false,hotkey:8,alerts:true,profiles:String::new(),webhook:String::new(),login:false,reserve_mb:512,window:String::new(), mode:"manual".into(),seconds:30,session:false,games:"cs2,valorant-win64-shipping,rocketleague,fortniteclient-win64-shipping,r5apex,overwatch,gta5,gta5_enhanced,league of legends,dota2,eldenring,deadlock,helldivers2,marvel-win64-shipping,bf2042,tslgame,cyberpunk2077,rustclient,robloxplayerbeta,minecraft.windows".into(),
+        Self{api:false,hotkey:8,alerts:true,profiles:String::new(),webhook:String::new(),login:false,reserve_mb:512,window:String::new(), mode:"games".into(),seconds:30,session:false,games:"cs2,valorant-win64-shipping,rocketleague,fortniteclient-win64-shipping,r5apex,overwatch,gta5,gta5_enhanced,league of legends,dota2,eldenring,deadlock,helldivers2,marvel-win64-shipping,bf2042,tslgame,cyberpunk2077,rustclient,robloxplayerbeta,minecraft.windows".into(),
  monitor:0,fps:24,width:854,encoder:"lean".into(),
  audio:if cfg!(windows){"system"}else{""}.into(),cloud:String::new(),key:String::new(),auto_upload:false}
     }
@@ -213,6 +214,7 @@ fn open(path: &str) -> Result<()> {
 }
 #[derive(Default)]
 struct Status {
+    paused: bool,
     message: String,
     recording: bool,
     game: String,

@@ -244,7 +244,7 @@ pub fn dispatch(app: &App, base: &str, v: &Value) -> Result<Value> {
             let config = app.config();
             let s = app.status.lock().unwrap();
             return Ok(
-                json!({"version":env!("CARGO_PKG_VERSION"),"free_mb":fs2::available_space(".")?/1048576,"presets":controls::PRESETS,"settings":config,"message":s.message,"recording":s.recording,"seconds":s.seconds,"game":s.game,"jobs":s.jobs,"warnings":s.warnings,"marks":s.bookmarks,"hotkey":s.hotkey,"os":env::consts::OS,"dir":env::current_dir()?.join("library")}),
+                json!({"version":env!("CARGO_PKG_VERSION"),"free_mb":fs2::available_space(".")?/1048576,"presets":controls::PRESETS,"settings":config,"message":s.message,"paused":s.paused,"recording":s.recording,"seconds":s.seconds,"game":s.game,"jobs":s.jobs,"warnings":s.warnings,"marks":s.bookmarks,"hotkey":s.hotkey,"os":env::consts::OS,"dir":env::current_dir()?.join("library")}),
             );
         }
         "list" => {

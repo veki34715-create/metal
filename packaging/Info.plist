@@ -4,8 +4,8 @@
 <key>CFBundleName</key><string>Metal Replay</string>
 <key>CFBundleExecutable</key><string>metal</string>
 <key>CFBundleIdentifier</key><string>io.github.veki34715-create.metal</string>
-<key>CFBundleShortVersionString</key><string>1.1.1</string>
-<key>CFBundleVersion</key><string>1.1.1</string>
+<key>CFBundleShortVersionString</key><string>1.2.0</string>
+<key>CFBundleVersion</key><string>1.2.0</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSMicrophoneUsageDescription</key><string>Record the microphone when you select an audio source.</string>

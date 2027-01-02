@@ -287,3 +287,38 @@ fn desktop_control_without_http() {
     assert!(child.wait().unwrap().success());
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "Run on Xorg with xrandr installed"]
+fn automatically_follows_game_process() {
+    let app = Metal::launch();
+    let mut settings = app.api(json!({"cmd":"state"}))["settings"].clone();
+    assert_eq!(settings["mode"], "games");
+    assert_eq!(settings["alerts"], true);
+    let name = format!("game{}", std::process::id());
+    settings["games"] = json!(name.to_uppercase());
+    app.api(json!({"cmd":"settings","settings":settings}));
+    let exe = app.dir.join(&name);
+    std::os::unix::fs::symlink("/bin/sleep", &exe).unwrap();
+    let mut game = Command::new(exe).arg("12").spawn().unwrap();
+    let wait_for = |expected: bool| {
+        let start = Instant::now();
+        loop {
+            let state = app.api(json!({"cmd":"state"}));
+            if state["recording"] == expected {
+                return state;
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(8),
+                "Unexpected capture state: {state}"
+            );
+            thread::sleep(Duration::from_millis(100));
+        }
+    };
+    assert_eq!(wait_for(true)["game"], name);
+    thread::sleep(Duration::from_secs(2));
+    game.kill().unwrap();
+    game.wait().unwrap();
+    assert_eq!(wait_for(false)["paused"], false);
+}

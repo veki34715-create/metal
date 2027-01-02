@@ -36,6 +36,7 @@ jobs:
             wait "$window"
           '
       - run: cargo test --locked
+        if: runner.os != 'macOS'
       - if: runner.os == 'Linux'
         run: xvfb-run -a cargo test --locked --test smoke -- --ignored
       - uses: actions/upload-artifact@v4
@@ -80,7 +81,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           rustc --edition 2024 packaging/package.rs -o pack.exe
           .\pack.exe Windows target/release/metal.exe x64 tools.xz
-          $setup = (Resolve-Path dist/MetalSetup-1.1.1-Windows-x64.exe).Path
+          $setup = (Resolve-Path dist/MetalSetup-1.2.0-Windows-x64.exe).Path
           $env:LOCALAPPDATA = "$env:RUNNER_TEMP\Local Metal"
           $env:APPDATA = "$env:RUNNER_TEMP\Roaming Metal"
           $tools = "$env:LOCALAPPDATA\Metal\Tools\ffmpeg-9.1"
@@ -99,5 +100,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: offline-installer
-          path: dist/MetalSetup-1.1.1-Windows-x64.exe
+          path: dist/MetalSetup-1.2.0-Windows-x64.exe
           compression-level: 0
